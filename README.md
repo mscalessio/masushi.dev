@@ -67,32 +67,24 @@ Images used in posts should live in the repo. The content security policy allows
 
 ## Deploy
 
-GitHub Actions (`.github/workflows/deploy.yml`):
+Deploys run on Cloudflare Workers Builds (Git integration), not on GitHub Actions:
 
-- Every pull request runs install, typecheck, build, and `npm run verify`. That job does not read any secrets.
-- A push to `main` runs the same build, then deploys with Wrangler.
+- Worker `masushi-dev`, repository `mscalessio/masushi.dev`, branch `main`, root `/`.
+- Build command `npm ci && npm run build`, deploy command `npx wrangler deploy`.
+- Every push to `main` builds and deploys. Build logs are in the Cloudflare dashboard under Workers & Pages, masushi-dev, Deployments.
 
-The deploy job needs these repository secrets:
+GitHub Actions (`.github/workflows/ci.yml`) only runs install, typecheck, build, and `npm run verify` on pull requests and on `main`. It does not read any secrets and does not deploy.
 
-| Secret | Purpose |
-| --- | --- |
-| `CLOUDFLARE_API_TOKEN` | API token: Workers Scripts:Edit, Account Settings:Read, Zone:Read and Workers Routes:Edit (masushi.dev) |
-| `CLOUDFLARE_ACCOUNT_ID` | Account that owns the `masushi-dev` worker |
-
-Create the token in the Cloudflare dashboard under My Profile → API Tokens. The account ID is on the Workers overview. Do not commit either value.
-
-To deploy from a machine that already has those credentials:
+To deploy by hand from a machine with a logged-in Wrangler session:
 
 ```bash
 npm run build
 npx wrangler deploy
 ```
 
-Wrangler reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment, or uses a logged-in Wrangler session.
-
 `wrangler.jsonc` points static assets at `./dist`, serves `404.html` for unknown URLs, and drops trailing slashes so they match the site's canonical URLs. There is no Worker script. `routes` attaches `masushi.dev` and `www.masushi.dev` as Workers custom domains; Cloudflare manages their DNS records. `www` is redirected to the apex by a zone redirect rule, which is not in this repo.
 
-Until the domain is attached, the worker is available on its `workers.dev` subdomain. Canonical tags, the sitemap, and the RSS feed already use `https://masushi.dev`.
+The worker is also reachable on its `workers.dev` subdomain. Canonical tags, the sitemap, and the RSS feed already use `https://masushi.dev`.
 
 ## Feeds and SEO
 
