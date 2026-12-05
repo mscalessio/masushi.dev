@@ -1,0 +1,41 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PostCard from '../components/PostCard.astro';
+import { LATEST_POST_LIMIT, SITE } from '../consts';
+import { websiteJsonLd } from '../lib/jsonld';
+import { getPublishedPosts } from '../lib/posts';
+
+const posts = (await getPublishedPosts()).slice(0, LATEST_POST_LIMIT);
+---
+
+<BaseLayout title={SITE.name} description={SITE.description} jsonLd={websiteJsonLd()}>
+  <div class="wrap page">
+    <section class="intro">
+      <p class="kicker">masushi.dev</p>
+      <h1>I write about AI and agentic engineering.</h1>
+      <p class="lede">
+        I'm Alessio Masucci, a software engineer. This is the canonical home of every essay. Copies
+        published elsewhere should point back here.
+      </p>
+    </section>
+    <section aria-labelledby="latest-heading">
+      <div class="section-row">
+        <h2 id="latest-heading">Latest</h2>
+        <a href="/blog">All posts</a>
+      </div>
+      {
+        posts.length === 0 ? (
+          <p class="empty">No essays yet. The first one will be published here.</p>
+        ) : (
+          <ol class="post-list">
+            {posts.map((post) => (
+              <li>
+                <PostCard post={post} heading="h3" />
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    </section>
+  </div>
+</BaseLayout>

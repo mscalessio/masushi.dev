@@ -1,0 +1,107 @@
+---
+import { Image } from 'astro:assets';
+import type { CollectionEntry } from 'astro:content';
+import BaseLayout from './BaseLayout.astro';
+import { absoluteUrl, formatDate, readingLabel, readingMinutes, sameUtcDay, tagSlug } from '../lib/format';
+import { blogPostingJsonLd } from '../lib/jsonld';
+
+interface Props {
+  post: CollectionEntry<'blog'>;
+}
+
+const { post } = Astro.props;
+const path = `/blog/${post.id}`;
+const canonical = post.data.canonical ?? absoluteUrl(path);
+const ogImage = absoluteUrl(`/og/${post.id}.png`);
+const minutes = readingMinutes(post.body);
+const updated = post.data.updatedDate;
+const showUpdated = updated ? !sameUtcDay(updated, post.data.pubDate) : false;
+---
+
+<BaseLayout
+  title={post.data.title}
+  description={post.data.description}
+  canonical={canonical}
+  ogImage={ogImage}
+  ogAlt={post.data.title}
+  ogType="article"
+  publishedTime={post.data.pubDate.toISOString()}
+  modifiedTime={(updated ?? post.data.pubDate).toISOString()}
+  tags={post.data.tags}
+  jsonLd={blogPostingJsonLd(post, canonical, ogImage)}
+>
+  <article class="wrap page">
+    <header class="post-header">
+      <p><a class="back-link" href="/blog">Blog</a></p>
+      {
+        post.data.tags.length > 0 && (
+          <ul class="tags">
+            {post.data.tags.map((tag) => {
+              const slug = tagSlug(tag);
+              return slug ? (
+                <li>
+                  <a href={`/blog/tags/${slug}`} rel="tag">
+                    {tag}
+                  </a>
+                </li>
+              ) : null;
+            })}
+          </ul>
+        )
+      }
+      <h1 class="post-title">{post.data.title}</h1>
+      <p class="meta">
+        <time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>
+        {
+          showUpdated && updated && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span>
+                Updated <time datetime={updated.toISOString()}>{formatDate(updated)}</time>
+              </span>
+            </>
+          )
+        }
+        <span aria-hidden="true"> · </span>
+        <span>{readingLabel(minutes)}</span>
+        {
+          post.data.draft && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span class="draft">Draft</span>
+            </>
+          )
+        }
+      </p>
+      <p class="lede">{post.data.description}</p>
+      {
+        post.data.heroImage && post.data.heroAlt && (
+          <figure>
+            <Image
+              src={post.data.heroImage}
+              alt={post.data.heroAlt}
+              widths={[640, 960, 1280, 1600]}
+              sizes="(min-width: 48rem) 42rem, calc(100vw - 2rem)"
+              loading="eager"
+              decoding="async"
+              class="hero"
+            />
+            {(post.data.heroCredit || post.data.heroLicense) && (
+              <figcaption>
+                {post.data.heroCredit}
+                {post.data.heroCredit && post.data.heroLicense ? ' · ' : ''}
+                {post.data.heroLicense ? `License: ${post.data.heroLicense}` : ''}
+              </figcaption>
+            )}
+          </figure>
+        )
+      }
+    </header>
+    <div class="prose">
+      <slot />
+    </div>
+    <p class="canonical-line">
+      Canonical URL: <a href={canonical}>{canonical}</a>
+    </p>
+  </article>
+</BaseLayout>

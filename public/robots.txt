@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://masushi.dev/sitemap-index.xml

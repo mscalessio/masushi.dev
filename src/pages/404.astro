@@ -1,0 +1,14 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const description = 'That page is not on this site.';
+---
+
+<BaseLayout title="Page not found" description={description} robots="noindex">
+  <div class="wrap page">
+    <p class="error-code">404</p>
+    <h1>Page not found</h1>
+    <p class="lede">{description}</p>
+    <p><a href="/">Back home</a></p>
+  </div>
+</BaseLayout>

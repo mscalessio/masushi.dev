@@ -1,0 +1,31 @@
+---
+import { linkedInTodo, socialLinks } from '../consts';
+
+const year = new Date().getUTCFullYear();
+---
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p class="footer-name">Alessio Masucci</p>
+    <ul class="social">
+      {
+        socialLinks.map((link) => (
+          <li>
+            <a href={link.href} rel="me noopener noreferrer" target="_blank">{link.label}</a>
+          </li>
+        ))
+      }
+      <li>
+        <span class="todo-inline">
+          {linkedInTodo.label}
+          <span class="todo-mark"> · {linkedInTodo.note}</span>
+        </span>
+      </li>
+    </ul>
+    <p class="footer-meta">
+      <a href="/rss.xml">RSS</a>
+      <span aria-hidden="true"> · </span>
+      <span>© {year}</span>
+    </p>
+  </div>
+</footer>

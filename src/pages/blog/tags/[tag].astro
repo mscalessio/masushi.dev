@@ -1,0 +1,42 @@
+---
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import PostCard from '../../../components/PostCard.astro';
+import { collectTags, getPublishedPosts, postsForTag, type Post, type TagSummary } from '../../../lib/posts';
+
+interface Props {
+  tag: TagSummary;
+  posts: Post[];
+}
+
+export async function getStaticPaths() {
+  const posts = await getPublishedPosts();
+  return collectTags(posts).map((tag) => ({
+    params: { tag: tag.slug },
+    props: {
+      tag,
+      posts: postsForTag(posts, tag.slug),
+    },
+  }));
+}
+
+const { tag, posts } = Astro.props;
+const noun = posts.length === 1 ? 'essay' : 'essays';
+const description = `${posts.length} ${noun} tagged ${tag.label}.`;
+---
+
+<BaseLayout title={tag.label} description={description}>
+  <div class="wrap page">
+    <p class="kicker">Tag</p>
+    <h1>{tag.label}</h1>
+    <p class="lede">{description}</p>
+    <ol class="post-list">
+      {
+        posts.map((post) => (
+          <li>
+            <PostCard post={post} />
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</BaseLayout>
