@@ -1,0 +1,79 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import PostCard from '../components/PostCard.astro';
+import { LATEST_POST_LIMIT, SITE } from '../consts';
+import { websiteJsonLd } from '../lib/jsonld';
+import { getPublishedPosts } from '../lib/posts';
+
+const posts = (await getPublishedPosts()).slice(0, LATEST_POST_LIMIT);
+---
+
+<BaseLayout title={SITE.name} description={SITE.description} jsonLd={websiteJsonLd()}>
+  <div class="wrap page">
+    <section class="intro hero-split">
+      <div>
+        <p class="kicker">Agentic Engineering · masushi.dev</p>
+        <h1>I write about AI and agentic engineering.</h1>
+        <p class="lede">
+          I'm Alessio Masucci, a software engineer. This is the canonical home of every essay. Copies
+          published elsewhere should point back here.
+        </p>
+      </div>
+      <aside class="colophon-card" aria-label="Site colophon">
+        <div class="colophon-head">
+          <p class="colophon-title">Colophon</p>
+          <span class="reg-pair" aria-hidden="true">
+            <span class="reg-ink">+</span>
+            <span class="reg-verm">+</span>
+          </span>
+        </div>
+        <dl class="colophon-dl">
+          <div class="colophon-row">
+            <dt>Author</dt>
+            <dd>Alessio Masucci</dd>
+          </div>
+          <div class="colophon-row">
+            <dt>Focus</dt>
+            <dd>AI &amp; agentic engineering</dd>
+          </div>
+          <div class="colophon-row">
+            <dt>Canonical</dt>
+            <dd>masushi.dev</dd>
+          </div>
+          <div class="colophon-row">
+            <dt>Feed</dt>
+            <dd><a href="/rss.xml" style="color:var(--accent);text-decoration:none;">/rss.xml</a></dd>
+          </div>
+        </dl>
+      </aside>
+    </section>
+
+    <div class="riso-ruler" aria-hidden="true"></div>
+
+    <section aria-labelledby="latest-heading">
+      <div class="section-row">
+        <h2 id="latest-heading">
+          <span class="reg-pair" aria-hidden="true">
+            <span class="reg-ink">+</span>
+            <span class="reg-verm">+</span>
+          </span>
+          Latest
+        </h2>
+        <a href="/blog">All posts →</a>
+      </div>
+      {
+        posts.length === 0 ? (
+          <p class="empty">No essays yet. The first one will be published here.</p>
+        ) : (
+          <ol class="post-list">
+            {posts.map((post) => (
+              <li>
+                <PostCard post={post} heading="h3" />
+              </li>
+            ))}
+          </ol>
+        )
+      }
+    </section>
+  </div>
+</BaseLayout>

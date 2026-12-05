@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="masushi">
+  <style>
+    .paper { fill: #F2EBDD; stroke: #14110F; }
+    .ink { stroke: #14110F; }
+    .verm { fill: #E8452C; }
+    .reg { stroke: #E8452C; }
+    @media (prefers-color-scheme: dark) {
+      .paper { fill: #14110F; stroke: #F2EBDD; }
+      .ink { stroke: #F2EBDD; }
+    }
+  </style>
+  <rect class="paper" x="1" y="1" width="30" height="30" stroke-width="1.4"/>
+  <path class="verm" fill-rule="evenodd" d="M8.5 7h15v19h-4.5V11.5h-6V26H8.5V7Z"/>
+  <path class="ink" fill="none" stroke-width="1.2" d="M7.4 6h15v19h-4.5V10.5h-6V25H7.4V6Z"/>
+  <path class="reg" fill="none" stroke-width="1.25" d="M25.5 4.8v4.4M23.3 7h4.4"/>
+</svg>

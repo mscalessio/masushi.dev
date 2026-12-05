@@ -1,0 +1,67 @@
+---
+import '../styles/global.css';
+import Analytics from '../components/Analytics.astro';
+import BaseHead from '../components/BaseHead.astro';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import JsonLd from '../components/JsonLd.astro';
+import { absoluteUrl, publicPathname } from '../lib/format';
+
+interface Props {
+  title: string;
+  description: string;
+  canonical?: string;
+  ogImage?: string;
+  ogAlt?: string;
+  ogType?: 'website' | 'article';
+  publishedTime?: string;
+  modifiedTime?: string;
+  tags?: string[];
+  robots?: string;
+  jsonLd?: Record<string, unknown>;
+}
+
+const {
+  title,
+  description,
+  canonical = absoluteUrl(publicPathname(Astro.url.pathname)),
+  ogImage = absoluteUrl('/og/default.png'),
+  ogAlt = 'Alessio Masucci, writing about AI and agentic engineering.',
+  ogType = 'website',
+  publishedTime,
+  modifiedTime,
+  tags = [],
+  robots,
+  jsonLd,
+} = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <script is:inline>(function(){try{var stored=localStorage.getItem("theme");var theme=stored==="light"||stored==="dark"?stored:window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",theme);}catch(e){document.documentElement.setAttribute("data-theme","light");}})();</script>
+    <BaseHead
+      title={title}
+      description={description}
+      canonical={canonical}
+      ogImage={ogImage}
+      ogAlt={ogAlt}
+      ogType={ogType}
+      publishedTime={publishedTime}
+      modifiedTime={modifiedTime}
+      tags={tags}
+      robots={robots}
+    />
+    {jsonLd && <JsonLd data={jsonLd} />}
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <Header />
+    <main id="content">
+      <slot />
+    </main>
+    <Footer />
+    <Analytics />
+    <script src="../scripts/site.ts"></script>
+  </body>
+</html>

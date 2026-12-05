@@ -1,0 +1,33 @@
+---
+import BrandMark from './BrandMark.astro';
+import ThemeToggle from './ThemeToggle.astro';
+import { publicPathname } from '../lib/format';
+
+const pathname = publicPathname(Astro.url.pathname);
+
+function current(href: '/blog' | '/about'): 'page' | undefined {
+  switch (href) {
+    case '/blog':
+      return pathname === '/blog' || pathname.startsWith('/blog/') ? 'page' : undefined;
+    case '/about':
+      return pathname === '/about' ? 'page' : undefined;
+    default: {
+      const unreachable: never = href;
+      return unreachable;
+    }
+  }
+}
+---
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="/" aria-label="Alessio Masucci — masushi.dev home">
+      <BrandMark />
+    </a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/blog" aria-current={current('/blog')}>Blog</a>
+      <a href="/about" aria-current={current('/about')}>About</a>
+    </nav>
+    <ThemeToggle />
+  </div>
+</header>

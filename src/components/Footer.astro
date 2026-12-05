@@ -1,0 +1,37 @@
+---
+import { socialLinks } from '../consts';
+
+const year = new Date().getUTCFullYear();
+---
+
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <div>
+      <p class="riso-stamp">
+        <span class="riso-dot" aria-hidden="true"></span>
+        <span>masushi.dev</span>
+      </p>
+      <p class="footer-sub">
+        Alessio Masucci · Canonical home for essays on AI and agentic engineering.
+      </p>
+    </div>
+    <div>
+      <ul class="social" aria-label="External links">
+        {
+          socialLinks.map((link) => (
+            <li>
+              <a href={link.href} rel="me noopener noreferrer" target="_blank">
+                {link.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+      <p class="footer-meta">
+        <a href="/rss.xml">RSS</a>
+        <span aria-hidden="true"> · </span>
+        <span>© {year}</span>
+      </p>
+    </div>
+  </div>
+</footer>

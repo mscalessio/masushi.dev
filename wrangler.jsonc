@@ -1,0 +1,28 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Fully static Astro output. No Worker script: Cloudflare serves ./dist as assets.
+  "name": "masushi-dev",
+  "workers_dev": true,
+  "routes": [
+    { "pattern": "masushi.dev", "custom_domain": true },
+    { "pattern": "www.masushi.dev", "custom_domain": true }
+  ],
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

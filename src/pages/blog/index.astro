@@ -1,0 +1,49 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import PostCard from '../../components/PostCard.astro';
+import { collectTags, getPublishedPosts } from '../../lib/posts';
+
+const posts = await getPublishedPosts();
+const tags = collectTags(posts);
+const description = 'Essays on AI and agentic engineering.';
+---
+
+<BaseLayout title="Blog" description={description}>
+  <div class="wrap page">
+    <div class="blog-split">
+      <aside class="rail-sticky" aria-label="Blog index">
+        <p class="kicker">Essays · Archive</p>
+        <h1>Blog</h1>
+        <p class="lede">{description}</p>
+        {
+          tags.length > 0 && (
+            <ul class="tag-index" aria-label="Filter by tag">
+              {tags.map((tag) => (
+                <li>
+                  <a href={`/blog/tags/${tag.slug}`} rel="tag">
+                    {tag.label} ({tag.count})
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </aside>
+      <div>
+        {
+          posts.length === 0 ? (
+            <p class="empty">No essays yet. The first one will be published here.</p>
+          ) : (
+            <ol class="post-list">
+              {posts.map((post) => (
+                <li>
+                  <PostCard post={post} />
+                </li>
+              ))}
+            </ol>
+          )
+        }
+      </div>
+    </div>
+  </div>
+</BaseLayout>
