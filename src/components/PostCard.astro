@@ -1,4 +1,5 @@
 ---
+import { Image } from 'astro:assets';
 import type { CollectionEntry } from 'astro:content';
 import { formatDate, readingLabel, readingMinutes, tagSlug } from '../lib/format';
 
@@ -10,42 +11,71 @@ interface Props {
 const { post, heading = 'h2' } = Astro.props;
 const minutes = readingMinutes(post.body);
 const href = `/blog/${post.id}`;
+const hasHero = Boolean(post.data.heroImage && post.data.heroAlt);
 ---
 
-<article class="post-card">
-  <p class="meta">
-    <time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>
-    <span aria-hidden="true"> · </span>
-    <span>{readingLabel(minutes)}</span>
+<article class:list={['post-card', hasHero && 'post-card-has-hero']}>
+  <div class="post-card-grid">
     {
-      post.data.draft && (
-        <>
-          <span aria-hidden="true"> · </span>
-          <span class="draft">Draft</span>
-        </>
+      hasHero && post.data.heroImage && post.data.heroAlt && (
+        <a class="plate-link" href={href} tabindex="-1" aria-hidden="true">
+          <div class="plate-frame">
+            <div class="plate-bar">
+              <span>RISO PLATE</span>
+              <span class="reg-pair">
+                <span class="reg-ink">+</span>
+                <span class="reg-verm">+</span>
+              </span>
+            </div>
+            <Image
+              src={post.data.heroImage}
+              alt=""
+              widths={[480, 800]}
+              sizes="(min-width: 48rem) 16.5rem, calc(100vw - 2rem)"
+              loading="lazy"
+              decoding="async"
+              class="hero"
+            />
+          </div>
+        </a>
       )
     }
-  </p>
-  {heading === 'h3' ? (
-    <h3 class="card-title"><a href={href}>{post.data.title}</a></h3>
-  ) : (
-    <h2 class="card-title"><a href={href}>{post.data.title}</a></h2>
-  )}
-  <p class="summary">{post.data.description}</p>
-  {
-    post.data.tags.length > 0 && (
-      <ul class="tags">
-        {post.data.tags.map((tag) => {
-          const slug = tagSlug(tag);
-          return slug ? (
-            <li>
-              <a href={`/blog/tags/${slug}`} rel="tag">
-                {tag}
-              </a>
-            </li>
-          ) : null;
-        })}
-      </ul>
-    )
-  }
+    <div>
+      <p class="meta">
+        <time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>
+        <span aria-hidden="true"> · </span>
+        <span>{readingLabel(minutes)}</span>
+        {
+          post.data.draft && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span class="draft">Draft</span>
+            </>
+          )
+        }
+      </p>
+      {heading === 'h3' ? (
+        <h3 class="card-title"><a href={href}>{post.data.title}</a></h3>
+      ) : (
+        <h2 class="card-title"><a href={href}>{post.data.title}</a></h2>
+      )}
+      <p class="summary">{post.data.description}</p>
+      {
+        post.data.tags.length > 0 && (
+          <ul class="tags">
+            {post.data.tags.map((tag) => {
+              const slug = tagSlug(tag);
+              return slug ? (
+                <li>
+                  <a href={`/blog/tags/${slug}`} rel="tag">
+                    {tag}
+                  </a>
+                </li>
+              ) : null;
+            })}
+          </ul>
+        )
+      }
+    </div>
+  </div>
 </article>

@@ -4,7 +4,7 @@ Canonical blog of Alessio Masucci, a software engineer who writes about AI and a
 
 Essays are published here first. Copies on dev.to, Hashnode, Medium, and LinkedIn should set their canonical URL to the post on this site.
 
-The site is a fully static [Astro](https://astro.build) build, deployed as [Cloudflare Workers static assets](https://developers.cloudflare.com/workers/static-assets/). The worker name is `masushi-dev`. This repo does not configure DNS or a custom domain.
+The site is a fully static [Astro](https://astro.build) build, deployed as [Cloudflare Workers static assets](https://developers.cloudflare.com/workers/static-assets/). The worker name is `masushi-dev`. The custom domains `masushi.dev` and `www.masushi.dev` are declared in `wrangler.jsonc`.
 
 ## Develop
 
@@ -59,7 +59,7 @@ draft: true
 | `canonical` | no | Absolute URL. Omit it to use `https://masushi.dev/blog/<slug>` |
 | `draft` | no | Defaults to `false`. `true` is visible in dev and omitted from production |
 
-`src/content/blog/sample-draft.mdx` is a layout sample with `draft: true`. Leave it as a draft, or delete it once a real post exists. Production builds skip it, so the live site does not publish placeholder writing.
+Posts with `draft: true` are visible in dev and omitted from production builds. With no published posts, the home page and the blog show an empty state.
 
 MDX files can import components from `src/components`. The RSS feed renders the same content as the page, including those components, then sanitizes the HTML.
 
@@ -67,7 +67,7 @@ Images used in posts should live in the repo. The content security policy allows
 
 ## Deploy
 
-GitHub Actions (`.github/workflows/ci.yml`):
+GitHub Actions (`.github/workflows/deploy.yml`):
 
 - Every pull request runs install, typecheck, build, and `npm run verify`. That job does not read any secrets.
 - A push to `main` runs the same build, then deploys with Wrangler.
@@ -76,7 +76,7 @@ The deploy job needs these repository secrets:
 
 | Secret | Purpose |
 | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | API token with **Workers Scripts: Edit** on the account |
+| `CLOUDFLARE_API_TOKEN` | API token: Workers Scripts:Edit, Account Settings:Read, Zone:Read and Workers Routes:Edit (masushi.dev) |
 | `CLOUDFLARE_ACCOUNT_ID` | Account that owns the `masushi-dev` worker |
 
 Create the token in the Cloudflare dashboard under My Profile → API Tokens. The account ID is on the Workers overview. Do not commit either value.
@@ -90,7 +90,7 @@ npx wrangler deploy
 
 Wrangler reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` from the environment, or uses a logged-in Wrangler session.
 
-`wrangler.jsonc` points static assets at `./dist`, serves `404.html` for unknown URLs, and drops trailing slashes so they match the site's canonical URLs. There is no Worker script and no `routes` entry. Attach `masushi.dev` in the Cloudflare dashboard after DNS is delegated. Do not add a custom domain or change DNS from this repo.
+`wrangler.jsonc` points static assets at `./dist`, serves `404.html` for unknown URLs, and drops trailing slashes so they match the site's canonical URLs. There is no Worker script. `routes` attaches `masushi.dev` and `www.masushi.dev` as Workers custom domains; Cloudflare manages their DNS records. `www` is redirected to the apex by a zone redirect rule, which is not in this repo.
 
 Until the domain is attached, the worker is available on its `workers.dev` subdomain. Canonical tags, the sitemap, and the RSS feed already use `https://masushi.dev`.
 

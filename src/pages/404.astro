@@ -6,9 +6,90 @@ const description = 'That page is not on this site.';
 
 <BaseLayout title="Page not found" description={description} robots="noindex">
   <div class="wrap page">
-    <p class="error-code">404</p>
-    <h1>Page not found</h1>
-    <p class="lede">{description}</p>
-    <p><a href="/">Back home</a></p>
+    <div class="not-found-grid">
+      <div>
+        <p class="error-code">Error 404 · Gate Closed</p>
+        <h1>Page not found.</h1>
+        <p class="lede">
+          {description} The route you requested does not match an essay or index on masushi.dev.
+        </p>
+        <a class="cta-button" href="/">← Return home</a>
+      </div>
+
+      <figure style="margin:0;">
+        <svg
+          class="gate-404-svg"
+          viewBox="0 0 380 300"
+          width="380"
+          height="300"
+          role="img"
+          aria-labelledby="gate-404-title gate-404-desc"
+        >
+          <title id="gate-404-title">Closed vermilion doorway gate illustration</title>
+          <desc id="gate-404-desc">
+            Two-ink Riso Ledger plate showing a closed vermilion doorway gate with halftone blocks, registration crosshairs, and a bottom tick ruler.
+          </desc>
+          <defs>
+            <pattern id="gate-dots-404" width="6" height="6" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="0.95" fill="var(--ink)" opacity="0.24" />
+            </pattern>
+            <pattern id="gate-dots-verm-404" width="5" height="5" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r="1" fill="var(--vermilion)" opacity="0.28" />
+            </pattern>
+          </defs>
+
+          <rect x="6" y="6" width="368" height="288" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1.5" />
+          {/* Top-right twin registration marks */}
+          <g fill="none" stroke="var(--ink)" stroke-width="1.4">
+            <path d="M332 22v12M326 28h12" />
+          </g>
+          <g fill="none" stroke="var(--vermilion)" stroke-width="1.4">
+            <path d="M352 22v12M346 28h12" />
+          </g>
+          <text x="24" y="31" fill="var(--accent)" font-family="'IBM Plex Mono', monospace" font-size="10.5" font-weight="600" letter-spacing="0.12em">
+            PLATE 404 // NO ROUTE
+          </text>
+
+          {/* Background halftone grid blocks */}
+          <rect x="218" y="64" width="60" height="36" fill="url(#gate-dots-404)" stroke="var(--ink)" stroke-width="1.2" />
+          <rect x="286" y="64" width="60" height="36" fill="url(#gate-dots-verm-404)" stroke="var(--ink)" stroke-width="1.2" />
+          <rect x="218" y="108" width="60" height="36" fill="url(#gate-dots-404)" stroke="var(--ink)" stroke-width="1.2" />
+          <rect x="286" y="108" width="60" height="36" fill="url(#gate-dots-404)" stroke="var(--ink)" stroke-width="1.2" />
+
+          {/* Tall vermilion doorway gate with misregistered ink keyline */}
+          <path
+            fill="var(--vermilion)"
+            fill-rule="evenodd"
+            d="M84 68h104v174h-24V92h-56v150H84V68Z"
+          />
+          <path
+            fill="none"
+            stroke="var(--ink)"
+            stroke-width="1.4"
+            d="M78 62h104v174h-24V86h-56v150H78V62Z"
+          />
+          {/* Crossbar indicating closed gate */}
+          <line x1="94" y1="154" x2="176" y2="154" stroke="var(--ink)" stroke-width="2" />
+          <text x="136" y="145" text-anchor="middle" fill="var(--ink)" font-family="'IBM Plex Mono', monospace" font-size="11" font-weight="600">
+            404
+          </text>
+
+          {/* Concentric stamp target */}
+          <circle cx="316" cy="216" r="22" fill="url(#gate-dots-verm-404)" stroke="var(--vermilion)" stroke-width="2" />
+          <circle cx="316" cy="216" r="13" fill="none" stroke="var(--ink)" stroke-width="1.2" />
+          <circle cx="316" cy="216" r="3.5" fill="var(--vermilion)" />
+
+          {/* Bottom tick ruler */}
+          <g stroke="var(--ink)" stroke-width="1.15" opacity="0.7">
+            <line x1="24" y1="242" x2="356" y2="242" />
+            <path d="M24 236v12M64 238v8M104 238v8M144 238v8M184 238v8M224 238v8M264 238v8M356 236v12" />
+          </g>
+          <circle cx="30" cy="272" r="4" fill="var(--vermilion)" />
+          <text x="41" y="275.5" fill="var(--ink)" font-family="'IBM Plex Mono', monospace" font-size="11">
+            masushi.dev
+          </text>
+        </svg>
+      </figure>
+    </div>
   </div>
 </BaseLayout>

@@ -67,7 +67,11 @@ if (!missing.includes('noindex')) fail('404 is missing noindex');
 if (!blog.includes('href="/blog" aria-current="page"')) {
   fail('blog page does not mark the Blog nav item as current');
 }
-if (!about.includes('TODO')) fail('about page is missing the TODO marker');
+for (const html of [index, about, blog, missing]) {
+  if (/TODO/.test(html)) fail('TODO text is visible on a page');
+}
+if (!about.includes('https://trytracky.app')) fail('about page is missing the Tracky link');
+if (!index.includes('https://www.linkedin.com/in/alessiomasucci')) fail('LinkedIn link missing from the footer');
 
 const pages = [index, about, blog, missing];
 for (const html of pages) {
@@ -112,9 +116,7 @@ if (!headers.includes(`'sha256-${hash}'`)) {
 
 const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
 if (!wrangler.includes('"name": "masushi-dev"')) fail('worker name is not masushi-dev');
-if (/"routes"\s*:/.test(wrangler) || /"route"\s*:/.test(wrangler)) {
-  fail('wrangler config must not declare a custom domain route');
-}
+if (!/"custom_domain"\s*:\s*true/.test(wrangler)) fail('wrangler config is missing the masushi.dev custom domain');
 
 if (process.exitCode) {
   process.exit(process.exitCode);

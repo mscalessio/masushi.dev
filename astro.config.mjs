@@ -1,6 +1,14 @@
 import mdx from '@astrojs/mdx';
 import sitemap from '@astrojs/sitemap';
 import { defineConfig } from 'astro/config';
+import { createCssVariablesTheme } from 'shiki';
+
+const risoShikiTheme = createCssVariablesTheme({
+  name: 'riso-ledger',
+  variablePrefix: '--riso-code-',
+  variableDefaults: {},
+  fontStyle: true,
+});
 
 export default defineConfig({
   site: 'https://masushi.dev',
@@ -13,15 +21,14 @@ export default defineConfig({
     mdx(),
     sitemap({
       filter: (page) =>
-        !page.includes('/og/') && !page.endsWith('/404') && !page.endsWith('/rss.xml'),
+        !page.includes('/og/') &&
+        !page.endsWith('/404') &&
+        !page.endsWith('/rss.xml'),
     }),
   ],
   markdown: {
     shikiConfig: {
-      themes: {
-        light: 'github-light-high-contrast',
-        dark: 'github-dark-high-contrast',
-      },
+      theme: risoShikiTheme,
       defaultColor: false,
     },
   },

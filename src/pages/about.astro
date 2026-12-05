@@ -1,19 +1,68 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { socialLinks } from '../consts';
 
-const description = 'About Alessio Masucci. A biography has not been written yet.';
+const description = 'About Alessio Masucci, a software engineer based in Rome who works on agentic engineering.';
 ---
 
 <BaseLayout title="About" description={description}>
   <div class="wrap page">
-    <p class="kicker">About</p>
-    <h1>About</h1>
-    <p class="todo-banner">
-      TODO: replace this placeholder with a real biography. Do not add facts that were not supplied.
-    </p>
-    <p class="about-copy">
-      Alessio Masucci is a software engineer. He writes about AI and agentic engineering. This page
-      will hold a short biography. The notice above is a placeholder, not a finished bio.
-    </p>
+    <div class="about-grid">
+      <aside class="colophon-card" aria-label="Profile colophon">
+        <div class="colophon-head">
+          <p class="colophon-title">Dossier</p>
+          <span class="reg-pair" aria-hidden="true">
+            <span class="reg-ink">+</span>
+            <span class="reg-verm">+</span>
+          </span>
+        </div>
+        <dl class="colophon-dl">
+          <div class="colophon-row">
+            <dt>Name</dt>
+            <dd>Alessio Masucci</dd>
+          </div>
+          <div class="colophon-row">
+            <dt>Canonical</dt>
+            <dd>masushi.dev</dd>
+          </div>
+          <div class="colophon-row">
+            <dt>Elsewhere</dt>
+            <dd>
+              {socialLinks.map((link, idx) => (
+                <>
+                  {idx > 0 && ' · '}
+                  <a href={link.href} rel="me noopener noreferrer" target="_blank" style="color:var(--accent);">
+                    {link.label}
+                  </a>
+                </>
+              ))}
+            </dd>
+          </div>
+        </dl>
+      </aside>
+
+      <div>
+        <p class="kicker">About</p>
+        <h1>About</h1>
+        <p class="about-copy">
+          I'm Alessio Masucci, a software engineer based in Rome. These days most of my work is
+          agentic engineering: software factories, qualifying harness and model pairs, and the
+          guardrails that let coding agents ship real work while humans keep the decisions that
+          matter.
+        </p>
+        <p class="about-copy">
+          At Immobiliare.it I lead AI platform solutions for an engineering team. On my own time I
+          build in the open: <a href="https://trytracky.app" rel="noopener">Tracky</a>, an open-source
+          personal finance platform, Redirections, and experiments like <a
+            href="https://dev.to/mscalessio/i-ported-openais-symphony-to-claude-code-a-complete-build-diary-4h61"
+            rel="noopener">my port of OpenAI's Symphony to Claude Code</a
+          >, written up as a build diary.
+        </p>
+        <p class="about-copy">
+          This blog is where I write down what I build, what breaks, and what I'd change. Everything
+          here comes from hands-on work.
+        </p>
+      </div>
+    </div>
   </div>
 </BaseLayout>

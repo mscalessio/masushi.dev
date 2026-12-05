@@ -85,6 +85,7 @@ export async function GET(context: APIContext) {
     description: SITE.description,
     site,
     trailingSlash: false,
+    stylesheet: '/rss.xsl',
     xmlns: {
       dc: 'http://purl.org/dc/elements/1.1/',
     },

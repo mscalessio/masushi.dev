@@ -1,6 +1,6 @@
 # Pull requests run the build job only. That job does not read any secrets.
 # Pushes to main also run deploy, which needs these GitHub Actions secrets:
-#   CLOUDFLARE_API_TOKEN  — Workers Scripts:Edit on the account
+#   CLOUDFLARE_API_TOKEN  — Workers Scripts:Edit, Account Settings:Read, Zone:Read and Workers Routes:Edit on masushi.dev
 #   CLOUDFLARE_ACCOUNT_ID — the Cloudflare account that owns the masushi-dev worker
 
 name: Build and deploy
@@ -71,8 +71,7 @@ jobs:
         run: npm run build
 
       - name: Deploy to Cloudflare Workers
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -7,15 +7,18 @@ import { blogPostingJsonLd } from '../lib/jsonld';
 
 interface Props {
   post: CollectionEntry<'blog'>;
+  prevPost?: CollectionEntry<'blog'>;
+  nextPost?: CollectionEntry<'blog'>;
 }
 
-const { post } = Astro.props;
+const { post, prevPost, nextPost } = Astro.props;
 const path = `/blog/${post.id}`;
 const canonical = post.data.canonical ?? absoluteUrl(path);
 const ogImage = absoluteUrl(`/og/${post.id}.png`);
 const minutes = readingMinutes(post.body);
 const updated = post.data.updatedDate;
 const showUpdated = updated ? !sameUtcDay(updated, post.data.pubDate) : false;
+const robots = post.data.draft ? 'noindex, nofollow' : undefined;
 ---
 
 <BaseLayout
@@ -23,85 +26,134 @@ const showUpdated = updated ? !sameUtcDay(updated, post.data.pubDate) : false;
   description={post.data.description}
   canonical={canonical}
   ogImage={ogImage}
-  ogAlt={post.data.title}
+  ogAlt={post.data.heroAlt ?? post.data.title}
   ogType="article"
   publishedTime={post.data.pubDate.toISOString()}
   modifiedTime={(updated ?? post.data.pubDate).toISOString()}
   tags={post.data.tags}
+  robots={robots}
   jsonLd={blogPostingJsonLd(post, canonical, ogImage)}
 >
-  <article class="wrap page">
-    <header class="post-header">
-      <p><a class="back-link" href="/blog">Blog</a></p>
-      {
-        post.data.tags.length > 0 && (
-          <ul class="tags">
-            {post.data.tags.map((tag) => {
-              const slug = tagSlug(tag);
-              return slug ? (
-                <li>
-                  <a href={`/blog/tags/${slug}`} rel="tag">
-                    {tag}
+  <div class="wrap page">
+    <div class="post-layout">
+      <aside class="post-rail rail-sticky" aria-label="Article colophon">
+        <p style="margin:0;"><a class="back-link" href="/blog">← All essays</a></p>
+        <dl class="colophon-dl">
+          <div class="colophon-row">
+            <dt>Published</dt>
+            <dd><time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time></dd>
+          </div>
+          {
+            showUpdated && updated && (
+              <div class="colophon-row">
+                <dt>Updated</dt>
+                <dd><time datetime={updated.toISOString()}>{formatDate(updated)}</time></dd>
+              </div>
+            )
+          }
+          <div class="colophon-row">
+            <dt>Reading</dt>
+            <dd>{readingLabel(minutes)}</dd>
+          </div>
+          {
+            post.data.draft && (
+              <div class="colophon-row">
+                <dt>Status</dt>
+                <dd><span class="draft">Draft</span></dd>
+              </div>
+            )
+          }
+        </dl>
+        {
+          post.data.tags.length > 0 && (
+            <ul class="tags" aria-label="Topics">
+              {post.data.tags.map((tag) => {
+                const slug = tagSlug(tag);
+                return slug ? (
+                  <li>
+                    <a href={`/blog/tags/${slug}`} rel="tag">
+                      {tag}
+                    </a>
+                  </li>
+                ) : null;
+              })}
+            </ul>
+          )
+        }
+      </aside>
+
+      <article>
+        <header class="post-header">
+          <p class="kicker">Agentic Engineering</p>
+          <h1 class="post-title">{post.data.title}</h1>
+          <p class="lede">{post.data.description}</p>
+          {
+            post.data.heroImage && post.data.heroAlt && (
+              <figure class="post-hero-figure">
+                <div class="plate-frame">
+                  <div class="plate-bar" aria-hidden="true">
+                    <span>PLATE // 1200×630 · RISO LEDGER</span>
+                    <span class="reg-pair">
+                      <span class="reg-ink">+</span>
+                      <span class="reg-verm">+</span>
+                    </span>
+                  </div>
+                  <Image
+                    src={post.data.heroImage}
+                    alt={post.data.heroAlt}
+                    width={post.data.heroImage.width}
+                    height={post.data.heroImage.height}
+                    widths={[640, 960, 1200]}
+                    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+                    loading="eager"
+                    decoding="async"
+                    class="hero"
+                  />
+                </div>
+                {(post.data.heroCredit || post.data.heroLicense) && (
+                  <figcaption>
+                    {post.data.heroCredit}
+                    {post.data.heroCredit && post.data.heroLicense ? ' · ' : ''}
+                    {post.data.heroLicense ? `License: ${post.data.heroLicense}` : ''}
+                  </figcaption>
+                )}
+              </figure>
+            )
+          }
+        </header>
+
+        <div class="prose">
+          <slot />
+        </div>
+
+        <footer class="post-footer">
+          <p class="canonical-line">
+            Canonical URL: <a href={canonical}>{canonical}</a> — syndicated copies should point back here.
+          </p>
+          {
+            (prevPost || nextPost) && (
+              <nav class="post-nav" aria-label="Adjacent essays">
+                {prevPost ? (
+                  <a href={`/blog/${prevPost.id}`}>
+                    <span class="post-nav-label">← Newer</span>
+                    <span class="post-nav-title">{prevPost.data.title}</span>
                   </a>
-                </li>
-              ) : null;
-            })}
-          </ul>
-        )
-      }
-      <h1 class="post-title">{post.data.title}</h1>
-      <p class="meta">
-        <time datetime={post.data.pubDate.toISOString()}>{formatDate(post.data.pubDate)}</time>
-        {
-          showUpdated && updated && (
-            <>
-              <span aria-hidden="true"> · </span>
-              <span>
-                Updated <time datetime={updated.toISOString()}>{formatDate(updated)}</time>
-              </span>
-            </>
-          )
-        }
-        <span aria-hidden="true"> · </span>
-        <span>{readingLabel(minutes)}</span>
-        {
-          post.data.draft && (
-            <>
-              <span aria-hidden="true"> · </span>
-              <span class="draft">Draft</span>
-            </>
-          )
-        }
-      </p>
-      <p class="lede">{post.data.description}</p>
-      {
-        post.data.heroImage && post.data.heroAlt && (
-          <figure>
-            <Image
-              src={post.data.heroImage}
-              alt={post.data.heroAlt}
-              widths={[640, 960, 1280, 1600]}
-              sizes="(min-width: 48rem) 42rem, calc(100vw - 2rem)"
-              loading="eager"
-              decoding="async"
-              class="hero"
-            />
-            {(post.data.heroCredit || post.data.heroLicense) && (
-              <figcaption>
-                {post.data.heroCredit}
-                {post.data.heroCredit && post.data.heroLicense ? ' · ' : ''}
-                {post.data.heroLicense ? `License: ${post.data.heroLicense}` : ''}
-              </figcaption>
-            )}
-          </figure>
-        )
-      }
-    </header>
-    <div class="prose">
-      <slot />
+                ) : (
+                  <span />
+                )}
+                {nextPost ? (
+                  <a href={`/blog/${nextPost.id}`}>
+                    <span class="post-nav-label">Older →</span>
+                    <span class="post-nav-title">{nextPost.data.title}</span>
+                  </a>
+                ) : (
+                  <span />
+                )}
+              </nav>
+            )
+          }
+        </footer>
+      </article>
     </div>
-    <p class="canonical-line">
-      Canonical URL: <a href={canonical}>{canonical}</a>
-    </p>
-  </article>
+  </div>
 </BaseLayout>

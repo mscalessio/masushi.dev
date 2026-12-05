@@ -26,9 +26,11 @@ const description = `${posts.length} ${noun} tagged ${tag.label}.`;
 
 <BaseLayout title={tag.label} description={description}>
   <div class="wrap page">
+    <p><a class="back-link" href="/blog">← All essays</a></p>
     <p class="kicker">Tag</p>
     <h1>{tag.label}</h1>
     <p class="lede">{description}</p>
+    <div class="riso-ruler" aria-hidden="true"></div>
     <ol class="post-list">
       {
         posts.map((post) => (

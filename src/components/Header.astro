@@ -1,4 +1,5 @@
 ---
+import BrandMark from './BrandMark.astro';
 import ThemeToggle from './ThemeToggle.astro';
 import { publicPathname } from '../lib/format';
 
@@ -20,9 +21,8 @@ function current(href: '/blog' | '/about'): 'page' | undefined {
 
 <header class="site-header">
   <div class="wrap header-inner">
-    <a class="brand" href="/">
-      <span class="brand-name">Alessio Masucci</span>
-      <span class="brand-domain">masushi.dev</span>
+    <a class="brand" href="/" aria-label="Alessio Masucci — masushi.dev home">
+      <BrandMark />
     </a>
     <nav class="nav" aria-label="Primary">
       <a href="/blog" aria-current={current('/blog')}>Blog</a>

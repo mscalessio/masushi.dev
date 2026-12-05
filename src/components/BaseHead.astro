@@ -1,5 +1,7 @@
 ---
 import { SITE } from '../consts';
+import fraunces600Url from '../assets/fonts/riso/fraunces-latin-600-normal.woff2?url';
+import plexSans400Url from '../assets/fonts/riso/ibm-plex-sans-latin-400-normal.woff2?url';
 
 interface Props {
   title: string;
@@ -39,8 +41,10 @@ const documentTitle = title === SITE.name ? SITE.name : `${title} · ${SITE.name
 <link rel="canonical" href={canonical} />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 <link rel="alternate" type="application/rss+xml" title={SITE.name} href="/rss.xml" />
-<meta name="theme-color" content="#f6f3ec" media="(prefers-color-scheme: light)" />
-<meta name="theme-color" content="#12110f" media="(prefers-color-scheme: dark)" />
+<link rel="preload" href={fraunces600Url} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={plexSans400Url} as="font" type="font/woff2" crossorigin />
+<meta name="theme-color" content="#F2EBDD" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)" />
 <meta property="og:site_name" content={SITE.name} />
 <meta property="og:locale" content="en_GB" />
 <meta property="og:type" content={ogType} />
