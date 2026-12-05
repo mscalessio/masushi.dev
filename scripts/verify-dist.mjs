@@ -17,7 +17,40 @@ for (const file of required) {
   if (!existsSync(new URL(file, dist))) fail(`missing ${file}`);
 }
 
-const leaked = ['blog/sample-draft.html', 'og/sample-draft.png', 'blog/tags/writing.html', 'blog/tags/agents.html'];
+// Draft posts must not ship: derive the leak list from the content itself.
+// A draft's page and OG image must be absent, and a tag page must be absent
+// when the tag comes only from draft posts (tags used by published posts are fine).
+const blogDir = new URL('../src/content/blog/', import.meta.url);
+
+function listPosts(dir, prefix = '') {
+  const posts = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = prefix + entry.name;
+    if (entry.isDirectory()) posts.push(...listPosts(new URL(`${entry.name}/`, dir), `${path}/`));
+    else if (/\.mdx?$/.test(entry.name)) posts.push(path);
+  }
+  return posts;
+}
+
+function parsePost(path) {
+  const source = readFileSync(new URL(path, blogDir), 'utf8');
+  const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(source)?.[1] ?? '';
+  const slug = path.replace(/\.mdx?$/, '').replace(/\/index$/, '');
+  const draft = /^draft:\s*true\s*$/m.test(front);
+  const inline = /^tags:\s*\[(.*)\]\s*$/m.exec(front)?.[1];
+  const block = /^tags:\s*\r?\n((?:\s+-\s+.*\r?\n?)+)/m.exec(front)?.[1];
+  const raw = inline !== undefined ? inline.split(',') : block ? block.split(/\r?\n/).map((line) => line.replace(/^\s+-\s+/, '')) : [];
+  const tags = raw.map((tag) => tag.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/\s+/g, '-')).filter(Boolean);
+  return { slug, draft, tags };
+}
+
+const posts = existsSync(blogDir) ? listPosts(blogDir).map(parsePost) : [];
+const publishedTags = new Set(posts.filter((post) => !post.draft).flatMap((post) => post.tags));
+const leaked = ['blog/sample-draft.html', 'og/sample-draft.png'];
+for (const post of posts.filter((entry) => entry.draft)) {
+  leaked.push(`blog/${post.slug}.html`, `og/${post.slug}.png`);
+  for (const tag of post.tags) if (!publishedTags.has(tag)) leaked.push(`blog/tags/${tag}.html`);
+}
 for (const file of leaked) {
   if (existsSync(new URL(file, dist))) fail(`draft leaked into ${file}`);
 }
