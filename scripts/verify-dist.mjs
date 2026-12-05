@@ -73,6 +73,11 @@ for (const html of [index, about, blog, missing]) {
 if (!about.includes('https://trytracky.app')) fail('about page is missing the Tracky link');
 if (!index.includes('https://www.linkedin.com/in/alessiomasucci')) fail('LinkedIn link missing from the footer');
 
+const privacyLine = 'Cookieless, privacy-friendly analytics via PostHog EU';
+for (const [page, html] of Object.entries(pagesByName)) {
+  if (!html.includes(privacyLine)) fail(`${page} is missing the PostHog privacy line`);
+}
+
 const pages = [index, about, blog, missing];
 for (const html of pages) {
   if (!html.includes('rel="canonical"')) fail('a page is missing rel=canonical');
@@ -183,6 +188,52 @@ if (!scriptSrc) {
   }
   if (!sawExternalModule) {
     fail('page scripts were inlined instead of emitted under /_astro/; CSP would block the theme toggle');
+  }
+}
+
+const connectSrc = (() => {
+  const line = headers.split(/\r?\n/).find((row) => /^\s*Content-Security-Policy:/i.test(row));
+  if (!line) return null;
+  const policy = line.replace(/^\s*Content-Security-Policy:\s*/i, '');
+  return (
+    policy
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith('connect-src ')) ?? null
+  );
+})();
+if (!connectSrc) {
+  fail('CSP connect-src is missing from _headers');
+} else if (!connectSrc.includes('https://eu.i.posthog.com')) {
+  fail('CSP connect-src is missing https://eu.i.posthog.com');
+}
+
+const posthogKey = 'phc_kuxmg4hW2Uhgskd5RXzaSUPDnhjrqjZiTu7TxRyPXUrQ';
+const posthogHost = 'https://eu.i.posthog.com';
+let posthogInBundle = false;
+const astroDir = new URL('_astro/', dist);
+if (existsSync(astroDir)) {
+  for (const name of readdirSync(astroDir)) {
+    if (!name.endsWith('.js')) continue;
+    const source = readFileSync(new URL(name, astroDir), 'utf8');
+    if (source.includes(posthogKey) && source.includes(posthogHost) && source.includes('memory')) {
+      posthogInBundle = true;
+    }
+  }
+}
+if (!posthogInBundle) {
+  fail('production JS under /_astro/ is missing the bundled PostHog client (key, EU host, or memory persistence)');
+}
+
+for (const file of htmlFiles()) {
+  const html = readFileSync(file.url, 'utf8');
+  if (html.includes(posthogKey)) {
+    fail(`${file.rel} embeds the PostHog key in HTML; it must live in a /_astro/ module script`);
+  }
+  for (const source of inlineJsSources(html)) {
+    if (/posthog|eu\.i\.posthog\.com/i.test(source)) {
+      fail(`${file.rel} has PostHog code in an inline script, which CSP would block`);
+    }
   }
 }
 

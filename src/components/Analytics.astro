@@ -2,6 +2,8 @@
 // Cloudflare Web Analytics. The beacon is included only when PUBLIC_CF_BEACON_TOKEN is set at build time.
 const token = import.meta.env.PUBLIC_CF_BEACON_TOKEN;
 const beacon = token ? JSON.stringify({ token }) : undefined;
+// PostHog is bundled as an external module script in production only (dev stays clean).
+const posthogEnabled = import.meta.env.PROD;
 ---
 
 {
@@ -14,3 +16,4 @@ const beacon = token ? JSON.stringify({ token }) : undefined;
     />
   )
 }
+{posthogEnabled && <script src="../scripts/analytics.ts"></script>}
