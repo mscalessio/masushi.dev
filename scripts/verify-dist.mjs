@@ -107,11 +107,83 @@ if (png[0] !== 0x89 || png[1] !== 0x50 || png[2] !== 0x4e || png[3] !== 0x47) {
   fail('default OG image is not a PNG');
 }
 
-const script = index.match(/<script>(\(function\(\)\{try\{var stored=localStorage[\s\S]*?\}\)\(\);)<\/script>/);
-if (!script) fail('theme script missing from home HTML');
-const hash = createHash('sha256').update(script[1]).digest('base64');
-if (!headers.includes(`'sha256-${hash}'`)) {
-  fail(`CSP hash does not match the theme script. Expected sha256-${hash}`);
+function htmlFiles(dir = dist) {
+  const out = [];
+  function walk(url) {
+    for (const entry of readdirSync(url, { withFileTypes: true })) {
+      const child = new URL(entry.name + (entry.isDirectory() ? '/' : ''), url);
+      if (entry.isDirectory()) walk(child);
+      else if (entry.name.endsWith('.html')) out.push({ url: child, rel: child.href.slice(dist.href.length) });
+    }
+  }
+  walk(dir);
+  return out;
+}
+
+function scriptSrcDirective(headerText) {
+  const line = headerText.split(/\r?\n/).find((row) => /^\s*Content-Security-Policy:/i.test(row));
+  if (!line) return null;
+  const policy = line.replace(/^\s*Content-Security-Policy:\s*/i, '');
+  const directive = policy
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('script-src '));
+  return directive ?? null;
+}
+
+function inlineJsSources(html) {
+  const sources = [];
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match;
+  while ((match = re.exec(html))) {
+    const attrs = match[1];
+    if (/\bsrc\s*=/.test(attrs)) continue;
+    const typeMatch = attrs.match(/\btype\s*=\s*["']([^"']+)["']/i);
+    const type = (typeMatch ? typeMatch[1] : 'text/javascript').toLowerCase();
+    if (type === 'application/ld+json' || type === 'application/json' || type === 'importmap') continue;
+    sources.push(match[2]);
+  }
+  return sources;
+}
+
+const scriptSrc = scriptSrcDirective(headers);
+if (!scriptSrc) {
+  fail('CSP script-src is missing from _headers');
+} else {
+  if (/\bunsafe-inline\b/.test(scriptSrc)) {
+    fail("CSP script-src includes 'unsafe-inline'");
+  }
+  const allowedHashes = new Set([...scriptSrc.matchAll(/'sha256-([^']+)'/g)].map((match) => match[1]));
+
+  let sawThemeBootstrap = false;
+  let sawExternalModule = false;
+
+  for (const file of htmlFiles()) {
+    const html = readFileSync(file.url, 'utf8');
+    for (const source of inlineJsSources(html)) {
+      const hash = createHash('sha256').update(source).digest('base64');
+      if (!allowedHashes.has(hash)) {
+        fail(`${file.rel} has an inline script not allowed by CSP. Missing 'sha256-${hash}'`);
+      }
+      if (
+        source.includes('localStorage.getItem("theme")') &&
+        source.startsWith('(function(){') &&
+        source.includes('data-theme')
+      ) {
+        sawThemeBootstrap = true;
+      }
+    }
+    if (/<script\b[^>]*\bsrc="\/_astro\/[^"]+\.js"/i.test(html)) {
+      sawExternalModule = true;
+    }
+  }
+
+  if (!sawThemeBootstrap) {
+    fail('theme bootstrap script missing from HTML or no longer matches the expected inline IIFE');
+  }
+  if (!sawExternalModule) {
+    fail('page scripts were inlined instead of emitted under /_astro/; CSP would block the theme toggle');
+  }
 }
 
 const wrangler = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
