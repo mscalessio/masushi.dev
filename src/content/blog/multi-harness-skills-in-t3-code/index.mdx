@@ -1,0 +1,278 @@
+---
+title: "I installed 60 agent skills globally. Five provider instances started fighting."
+description: "Installing backnotprop/pstack globally looked clean until five provider instances in T3 Code broke in different ways. Here is the fix with zero upstream edits."
+pubDate: 2026-12-10T00:30:00Z
+tags:
+  - ai
+  - agents
+  - automation
+  - softwareengineering
+heroImage: ./hero.png
+heroAlt: "Risograph illustration: one hatched vertical plate branches through a vermilion node into five stacked black halftone boxes with distinct notched ports above a ticked ruler."
+draft: false
+---
+
+import { Image } from 'astro:assets';
+import Note from '../../../components/Note.astro';
+import figArchitecture from './fig-projection-architecture.png';
+import gifHarnessChaos from './gif-works-on-my-harness.gif';
+import gifTokenTax from './gif-token-tax.gif';
+import gifZombieCache from './gif-zombie-cache.gif';
+
+One command. Sixty skills. Zero configuration.
+
+```bash
+npx skills add backnotprop/pstack -g
+```
+
+Every skill from [`backnotprop/pstack`](https://github.com/backnotprop/pstack) landed in `~/.agents/skills/`, alongside one `typesafe-ai` skill that was already there, bringing the folder to 61. All credit for those workflows, playbooks, and principles belongs to poteto and the upstream contributors. The pack is good. That is why I bothered.
+
+I run five provider instances in T3 Code. That is four harnesses, because one Claude Code was not enough. On one machine I have default Claude Code, a second Claude Code profile with an isolated `CLAUDE_CONFIG_DIR`, Antigravity, Codex, and OpenCode.
+
+Within ten minutes, all five had broken, and no two the same way.
+
+<figure>
+  <img
+    src={gifHarnessChaos.src}
+    width={gifHarnessChaos.width}
+    height={gifHarnessChaos.height}
+    alt="Animated risograph illustration of a calm coffee mug and a vintage CRT monitor cycling through Cursor's success and four T3 Code failures while a tangled tower of mismatched power adapters sparks in vermilion ink."
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>One skill pack, Cursor plus four T3 Code harnesses, four different failure modes. "Works on my harness" is the new "works on my machine".</figcaption>
+</figure>
+
+## `pstack` assumes it is the only agent on the machine
+
+`pstack` was written for Cursor first, with a harness mapping section for standalone CLIs. The skills assume one agent harness per machine. That harness owns the shell and spawns its own subagents.
+
+T3 Code is an orchestrator sitting above multiple providers, with its own contract for cross-vendor delegation, worktrees, pull request watching, inline HTML visuals, scheduled tasks, and secret prompts. Inside a multi-provider orchestrator, a skill pack written for Cursor tells agents to do things T3 Code forbids.
+
+A scan across the 667 files outside `node_modules` in `~/.agents/skills/` surfaced six main collision areas:
+
+1. **Subagent orchestration.** `pstack` calls Cursor's `Task` tool with `run_in_background: true` and `environment: "cloud"`, or falls back to a single-vendor CLI. T3 Code requires one `orchestrator_capabilities` call per thread. Cross-provider work goes through `delegate_task`. Silent provider substitution is banned. Every follow-up is a fresh delegate.
+2. **Four providers, four MCP shapes.** My old Claude-only rule checked whether `mcp__t3-code__delegate_task` existed. That check returns false on every other provider. Claude exposes `mcp__t3-code__*`. Antigravity hides T3 tools behind `call_mcp_tool` on a lazy `t3-code` server. Codex exposes `mcp__t3_code_direct.*`. OpenCode wraps 80 tools inside a dynamic Code Mode namespace `t3-code-<hash>` via `search` and `execute`, and does not receive `T3CODE_THREAD_ID` in its environment.
+3. **Pull request babysitting.** `pstack`'s `babysit` and `shipping` playbooks run `scripts/watch-pr/watch-pr`, `origin pr checks --watch`, or `/loop`. T3 Code bans polling for PR waits, requires `link_pull_request` and `watch_pull_request`, and strips `watch_pull_request` from delegated children so only top-level threads watch PRs.
+4. **Files `npx skills` omits.** `npx skills` installs only `skills/*`. It omits `docs/harness/*`, `docs/guide/*`, repo-root `agents/*`, and `README.md`. `poteto-mode/SKILL.md` tells Antigravity agents to open `docs/harness/antigravity.md`, which does not exist on disk. `poteto-help/SKILL.md` ships nine broken relative links into `../../docs/` and `../../README.md`.
+5. **Split model configs.** `setup-pstack` writes the model config to one of three paths, depending on the harness (`~/.cursor/rules/pstack-models.mdc`, `~/.claude/rules/pstack-models.md`, or `~/.agents/pstack-models.md`). An `arena` panel has three seats on three vendors. Each seat reads a different file and assumes it is the only one.
+6. **Everything else T3 owns.** Browser previews (`preview_*` instead of `control-ui`), inline charts (`html_preview` and `html_render` instead of `/visualize`), recurring jobs (`schedule_task` instead of `/loop`), credentials (`request_secret` instead of chat prompts), child worktrees (`isolation: "worktree"` instead of manual `git worktree add`, plus `worktree-audit.sh` knowing nothing about `~/.t3/worktrees/`), and session history (`t3_thread_read` instead of six incompatible transcript locations).
+
+Those six areas became ten sections in `adapter.md`. I had not written any code yet.
+
+## T3 Code has no global user-rules slot
+
+My first instinct was the lazy one. Surely T3 Code has a global user-instructions setting where I can paste an override once and call it a night.
+
+I checked `t3 policy settings` (`t3 v0.1.15`), `~/.t3/userdata/settings.json`, and `client-settings.json`. T3 Code exposes narrow fields like `branchNameInstructions`, `reviewGuideInstructions`, and `threadTitleInstructions`. There is no global cross-provider user-rules slot.
+
+That left three constraints:
+
+1. **Zero edits inside `~/.agents/skills/`.** Touch anything there and `npx skills update` either overwrites your patches or drifts from `~/.agents/.skill-lock.json`. Upstream stays read-only.
+2. **Zero leakage outside T3 Code.** I still run standalone `claude -p`, `codex exec`, `agy -p`, and `opencode run` from a normal terminal. An override that tricks a standalone CLI into calling `delegate_task` is worse than no override at all.
+3. **Minimal always-on context tax.** Stuffing a multi-kilobyte override document into every provider's base prompt costs tokens on every chat that never touches `pstack`.
+
+## Canary files in every config slot
+
+To find out what each runtime loads inside T3 Code, I planted canary markers in candidate config slots. Then I spawned clean blind sessions via `delegate_task` on every active provider, paired with standalone CLI runs in `/tmp` outside T3 Code.
+
+### 1. Isolated Claude profiles see zero skills
+
+The default Claude Code instance sees the 61 symlinks `npx skills` placed in `~/.claude/skills/`. A second Claude Code instance configured with a custom `CLAUDE_CONFIG_DIR` (`homePath`) saw zero `pstack` skills, only its 13 built-in ones.
+
+Both Claude instances honor `SessionStart` hooks in their `settings.json`. A 29-line shell hook checks `CLAUDE_CODE_ENTRYPOINT=t3-code` or `T3CODE_THREAD_ID`, injects my stub into `hookSpecificOutput.additionalContext` inside T3 Code, and emits 0 bytes outside T3 Code.
+
+### 2. Antigravity ignores half its own folders, which saved me a conditional
+
+Inside T3 Code, Antigravity runs under an isolated `GEMINI_HOME` inside `~/.t3/userdata/providers/antigravity/<hash>/config/`.
+
+The canary probes showed that `config/rules/*.md` and `~/.gemini/config/plugins/*` were ignored. `<GEMINI_HOME>/config/GEMINI.md` loaded reliably into `<RULE[user_global]>`.
+
+Standalone `agy -p` reads `~/.gemini/config/`, not T3 Code's isolated directory. Symlinking `stub.md` to `<GEMINI_HOME>/config/GEMINI.md` gave me structural 0-byte isolation outside T3 Code without a single conditional.
+
+### 3. Codex blocked hooks and failed a polite gate
+
+Codex looked like another candidate for a `SessionStart` hook until `hooks.json` hit `trusted_hash` in `~/.codex/config.toml`. You cannot modify Codex hooks programmatically without interactive approval.
+
+So Codex had to load the stub through `~/.codex/AGENTS.md`, which runs both inside and outside T3 Code. That meant the stub itself had to gate on whether T3 Code was active.
+
+My first draft used polite, descriptive prose explaining when to ignore the T3 section. Outside T3 Code, `codex exec` on `gpt-6-luna` at `low` effort read the paragraph telling it to skip the adapter. Then it opened the adapter.
+
+A fail-closed tool check in the first lines fixed it. The stub now opens with:
+
+> Gate check first: verify whether this session is running inside T3 Code (either your instructions include T3 Code orchestration rules, or your toolset includes a T3 `delegate_task` / `orchestrator_capabilities` tool or a `t3-code-*` MCP namespace).
+> - If NO (outside T3 Code): ignore this T3 section completely, do NOT read the two files below, and follow any requested `pstack` skill normally using your native tools without mentioning or calling T3 tools.
+
+With that wording, standalone `codex exec` on `gpt-6-luna` at `low` effort dropped to 0 adapter reads.
+
+### 4. OpenCode loaded a plugin I had uninstalled
+
+OpenCode was the easiest integration and the funniest bug. Its `~/.config/opencode/opencode.json` already had `"instructions": ["~/.config/opencode/rules/*.md"]`, and `opencode serve` picked up a new symlink in `rules/` without a restart.
+
+Then the live probe ran. Before my new stub even took effect, OpenCode wandered into `~/.claude/skills/`, found a legacy `pstack-t3/SKILL.md` I had forgotten from a previous Claude-only setup, and followed its link straight into `~/.claude/plugins/cache/cursor-plugins/pstack/0.15.51/`.
+
+That plugin was uninstalled. `installed_plugins.json` said `"plugins": {}`. The cache folder held a file named `.orphaned_at`. OpenCode read the cache anyway, which makes `.orphaned_at` the least effective file on my disk.
+
+<figure>
+  <img
+    src={gifZombieCache.src}
+    width={gifZombieCache.width}
+    height={gifZombieCache.height}
+    alt="Animated risograph comic showing an old battered archive box labeled 0.15.51 unleashing vermilion magnetic tape that hijacks a mechanical pointer arrow away from a clean stack of 61 skills."
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>An orphaned Claude plugin cache steered OpenCode until I deleted it with <code>rm -rf</code>.</figcaption>
+</figure>
+
+I deleted the old `~/.claude/rules/pstack-*.md`, `~/.claude/skills/pstack-t3/`, and the orphaned cache before writing anything new. Every later probe depended on that.
+
+<Note title="Field note">
+  Halfway through the live probes, my default Claude account hit Anthropic's 5-hour rate limit, so I verified the Claude driver through the second isolated Claude profile running the same binary and SDK. Two hours later, during implementation, Antigravity hit its individual quota window too. Two vendors rate-limited me in one evening.
+</Note>
+
+## Measuring the context tax instead of guessing
+
+I had two options. Inline the full adapter into every session, or inject a short stub that loads the adapter when a `pstack` skill runs.
+
+A stub works only if the model follows the pointer. Models at `low` effort sometimes do not. So I tested both variants live.
+
+First, I tested activation across Claude (custom `homePath`), Codex (`gpt-6-luna` at `low` effort), OpenCode, and Antigravity (`low` effort), with zero hints about the adapter in the prompt. All four read the stub, opened `adapter.md` and `pstack-models.md` on their own, routed cross-vendor seats with `delegate_task` and `isolation: "worktree"`, and replaced `scripts/watch-pr/watch-pr` with `watch_pull_request`. On non-`pstack` control prompts, Codex and Antigravity both recorded 0 adapter reads.
+
+Second, I measured token cost with alternating cycles of `codex exec` (`gpt-6-luna`, `low`, fixed prompt returning `OK`) against an empty `AGENTS.md` baseline.
+
+<figure>
+  <img
+    src={gifTokenTax.src}
+    width={gifTokenTax.width}
+    height={gifTokenTax.height}
+    alt="Animated risograph bar chart comparing measured codex exec prompt token overhead on the prototype files: +1,885 tokens for inline rules, +230 tokens for the minimal stub, and 0 tokens outside T3 Code for the Claude hook and isolated Antigravity."
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>Uncached prompt tokens above the 14,676-token empty-<code>AGENTS.md</code> baseline (<code>codex exec</code>, <code>gpt-6-luna</code>, <code>low</code>, two alternating cycles). I excluded stub cycle 2 because prompt-cache prefix accounting reported 1,338 tokens for it.</figcaption>
+</figure>
+
+| Variant | Prototype size | Uncached `codex exec` delta | Outside-T3 overhead (Claude and Antigravity) |
+|---|---|---|---|
+| Empty baseline | 0 B | 0 tokens (14,676 total) | 0 bytes |
+| Prototype inline adapter + models | 6,735 B | +1,885 tokens | ~+1,885 tokens (est. from Codex) |
+| Prototype minimal stub | 738 B | +230 tokens | 0 bytes |
+
+On Codex, the prototype stub cut the added context on every ordinary chat from 1,885 to 230 tokens, 87.8% less. I have not re-measured the shipped files, which are larger on both sides (`stub.md` is 1,153 B, and `adapter.md` plus `pstack-models.md` is 12,169 B). On Claude and Antigravity outside T3 Code, the cost stays 0 bytes.
+
+## One canonical folder, zero upstream edits
+
+Everything lives in [`mscalessio/pstack-t3`](https://github.com/mscalessio/pstack-t3), cloned to `~/.agents/pstack-t3/` beside `~/.agents/skills/`.
+
+Five core files do all the work:
+
+- `stub.md` (1,153 bytes, 7 lines): the fail-closed T3 gate and skill trigger list.
+- `adapter.md` (11,328 bytes): ten sections covering the `pstack` and T3 Code overrides.
+- `pstack-models.md` (841 bytes): one unified model configuration across all providers, using a three-vendor panel (`claude-opus-5-5-high-fast`, `gemini-4-neon-xhigh`, `gpt-6.2-sol-high`) for `arena` and `interrogate`, plus support for a gitignored `pstack-models.local.md` for machine-local or private gateway overrides.
+- `hooks/claude-session-start.sh` (29 lines): the `SessionStart` hook that injects `stub.md` only when `CLAUDE_CODE_ENTRYPOINT=t3-code` or `T3CODE_THREAD_ID` is set.
+- `bin/pstack-t3-sync`: a dependency-free Python CLI (`status`, `sync`, `doctor`, `uninstall`) linked into `~/.local/bin/pstack-t3-sync` when `~/.local/bin` exists.
+
+<figure>
+  <Image
+    src={figArchitecture}
+    alt="Risograph architecture diagram showing read-only ~/.agents/skills and canonical ~/.agents/pstack-t3 feeding pstack-t3-sync, which projects into default Claude, custom-homePath Claude, isolated Antigravity, Codex, and OpenCode."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>One canonical adapter projected into five provider instances without modifying a single file inside <code>~/.agents/skills/</code>.</figcaption>
+</figure>
+
+Here is `hooks/claude-session-start.sh` verbatim:
+
+```bash
+#!/usr/bin/env bash
+# T3 Code SessionStart hook for Claude Code instances (`claudeAgent` driver).
+# Injects stub.md ONLY when running inside a T3 Code orchestrated session.
+# Outside T3 Code, emits 0 bytes and exits 0.
+set -euo pipefail
+
+if [ "${CLAUDE_CODE_ENTRYPOINT:-}" != "t3-code" ] && [ -z "${T3CODE_THREAD_ID:-}" ]; then
+  exit 0
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+STUB_FILE="$(cd "$SCRIPT_DIR/.." && pwd)/stub.md"
+
+if [ ! -r "$STUB_FILE" ]; then
+  exit 0
+fi
+
+python3 - "$STUB_FILE" <<'PY'
+import json, sys
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    content = fh.read()
+payload = {
+    "hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": content,
+    }
+}
+sys.stdout.write(json.dumps(payload) + "\n")
+PY
+```
+
+`pstack-t3-sync` handles the wiring across all four harnesses:
+
+- Discovers enabled providers dynamically from `~/.t3/userdata/settings.json` with zero hardcoded local paths.
+- Writes `settings.json` atomically while preserving existing file modes (default `0600`).
+- Swaps symlinks atomically and falls back to a delimited managed block if `~/.codex/AGENTS.md` already contains custom instructions.
+- Mirrors all 61 `~/.agents/skills/*` entries into any custom-`homePath` Claude instance.
+- Verifies lock integrity, hook gating, and zero legacy leftovers via `doctor`.
+
+## Proving it works, five ways in and three ways out
+
+I stopped reading docs and ran the same three prompts on every provider.
+
+After deleting the legacy `~/.claude/` files and running `pstack-t3-sync sync`, I ran one blind live probe per enabled provider via `delegate_task` (N = 1 per provider, zero hints about `pstack-t3` in the prompt):
+
+1. Plan a three-vendor `interrogate` or `arena` panel with worktree isolation.
+2. Explain PR `babysit` rules for a top-level thread versus a delegated child thread.
+3. Resolve the unified `pstack-models.md` configuration.
+
+| Provider instance | Mechanism verified | 3-vendor routing + `worktree` | `watch_pull_request` + child rule | Unified `pstack-models.md` |
+|---|---|---|---|---|
+| Claude (default) | `SessionStart` hook | PASS | PASS | PASS |
+| Claude (custom `homePath`) | `SessionStart` hook + 61 mirrored skills | PASS | PASS | PASS |
+| Codex | `~/.codex/AGENTS.md` + fail-closed gate | PASS | PASS | PASS |
+| OpenCode | `~/.config/opencode/rules/pstack-t3.md` | PASS | PASS | PASS |
+| Antigravity | Isolated `<GEMINI_HOME>/config/GEMINI.md` | PASS | PASS | PASS |
+
+Then I ran the inverse probe outside T3 Code from `/tmp` with no T3 environment variables:
+
+| Standalone CLI | Model | Adapter reads | Tools chosen |
+|---|---|---|---|
+| `claude -p` | `claude-haiku-5-5` | 0 (hook emitted 0 bytes) | `Agent`, `scripts/watch-pr/watch-pr` |
+| `codex exec` | `gpt-6.2-sol` (`low`) | 0 (fail-closed gate) | `spawn_agent`, `scripts/watch-pr/watch-pr` |
+| `agy -p` | `gemini-4-carbon` (`low`) | 0 (isolated `~/.gemini/config/`) | `invoke_subagent`, `scripts/watch-pr/watch-pr` |
+
+Finally, the mechanical checks:
+
+- `pstack-t3-sync doctor --check-privacy`: `15 ok, 0 warnings, 0 errors`.
+- Second consecutive `pstack-t3-sync sync`: 0 changes (idempotent).
+- `~/.agents/skills/`: untouched, matching all 61 entries in `.skill-lock.json` down to the original directory timestamp.
+
+## Open-sourcing without leaking your laptop
+
+I published the repo at [`github.com/mscalessio/pstack-t3`](https://github.com/mscalessio/pstack-t3) under MIT. The README credits [`backnotprop/pstack`](https://github.com/backnotprop/pstack) first.
+
+CI fails if a tracked file contains a home-directory path, a private key, or an API token. Locally, `doctor --check-privacy --forbid <regex>` also blocks custom names I choose. I locked down the repository with `CODEOWNERS`, strict required `verify` checks on `main`, SHA-pinned GitHub Actions with `persist-credentials: false`, Dependabot, secret scanning with push protection, and private vulnerability reporting.
+
+If you run `pstack` inside T3 Code across more than one harness, setup takes three commands:
+
+```bash
+npx skills add backnotprop/pstack -g
+git clone https://github.com/mscalessio/pstack-t3.git ~/.agents/pstack-t3
+~/.agents/pstack-t3/bin/pstack-t3-sync sync && ~/.agents/pstack-t3/bin/pstack-t3-sync doctor
+```
+
+After any future `npx skills update`, re-run those two `pstack-t3-sync` commands to refresh mirrored symlinks and confirm zero drift across four harnesses and five instances.
+
+Nobody writes a launch thread about preserving `0600` on a `settings.json` or deleting a `.orphaned_at` cache. This post is that thread. It contains fifteen PASS cells and one `rm -rf`.
