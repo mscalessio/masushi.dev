@@ -1,0 +1,187 @@
+---
+title: "A software factory is not a smarter coding assistant"
+description: "I built a software factory for coding agents. The model was the least interesting part. The contract around it, and which pair runs which job, was the product."
+pubDate: 2026-12-10T12:00:00Z
+tags:
+  - ai
+  - agents
+  - softwareengineering
+  - devops
+heroImage: ./hero.png
+heroAlt: "A software factory is not a smarter coding assistant, masushi.dev."
+canonical: https://masushi.dev/blog/a-software-factory-is-not-a-smarter-coding-assistant
+draft: false
+---
+
+import { Image } from 'astro:assets';
+import diagramFactoryFlow from './diagram-factory-flow.png';
+import diagramQualificationLadder from './diagram-qualification-ladder.png';
+import diagramResultsHarnessModel from './diagram-results-harness-model.png';
+
+I thought a software factory was a coding assistant with a queue in front of it. It isn't.
+
+An assistant is one person, one agent, one fast loop. If it does something dumb, I see it in my terminal and I stop it. A factory runs while I'm not watching. It picks up work, starts agents in isolated sandboxes, pushes branches, opens merge requests, answers review comments. In that setup the model is the least interesting part. The interesting part is everything around it that is allowed to say no.
+
+That's what I mean by a contract between agents and humans. This post is about the clauses I ended up writing, the failures that wrote them, and the part I care about most: deciding which harness and which model get to do which job.
+
+## Credit first
+
+The idea of factory engineering is not mine. Warp [wrote about it publicly](https://www.warp.dev/learn/build-a-self-improving-software-factory/what-is-factory-engineering) and I started from that model. What I built is a local, declarative implementation for my team at work, the same way my [Symphony port](https://masushi.dev/blog/i-ported-openais-symphony-to-claude-code-a-complete-build-diary) was a port: I wanted to understand every layer by building it.
+
+I'm keeping company specifics out of this post. No internal systems, no names, no screenshots.
+
+The Symphony diary ended once the orchestrator worked. This one starts when the factory began building its own code. The first commit landed on 26 November; nine days later the repo had 383 commits. Most of that code was written by agents. I specified, reviewed, decided and merged. I got there by writing rules and watching where they leaked.
+
+## Part 1: the contract
+
+### A human approves the spec before anything is built
+
+Every request goes through triage first. The agent reads the repo and returns constrained JSON: question, change or unclear; a size from XS to XL; whether it needs a spec; which facts it verified in the code, with file references; which behaviours are still ambiguous.
+
+Routing is deterministic. A question or an unclear request goes to handoff, a small change to implement, a change that needs a spec to the spec stage. There the agent writes its questions with a recommended answer for each, then exits. Nothing stays alive waiting for me. Once I answer, a new sandbox writes the spec on its own branch and opens a draft merge request. Nothing gets implemented without my explicit approval: a comment, a label or a word in chat.
+
+Agents decide how. They don't get to decide what.
+
+### The agent never touches my machine or a protected branch
+
+Each stage runs in a throwaway container. It clones fresh, does its work, and the container and the clone are destroyed at the end. No worktree on the host, no Docker socket in the sandbox, no SSH keys, no root. A git guard blocks pushes to the main branches and blocks `--no-verify`. Text from issues and comments is treated as untrusted input, because it is.
+
+The blast radius of a bad agent is one branch.
+
+<figure>
+  <Image
+    src={diagramFactoryFlow}
+    alt="Flow of a software factory: request, triage, spec with human approval, implement in a throwaway sandbox, review with at most two automatic rounds, human verification and merge. A deterministic control plane validates every transition."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>The factory state flow: isolated agent stages separated by explicit human approval and merge gates.</figcaption>
+</figure>
+
+### The state machine is code, not a prompt
+
+The flow is declared in a config file: triage, spec, implement, review, handoff. A deterministic control plane validates every transition. It's shell and `jq` on purpose, easy to read and debug. A model can't talk its way past a gate, because the model isn't the one moving the run. A generic version of the idea:
+
+```yaml
+stages:
+  triage:    { next: [spec, implement, handoff] }
+  spec:      { gate: human_approval, next: [implement] }
+  implement: { sandbox: ephemeral, publish: host, next: [review] }
+  review:    { max_rounds: 2, on_changes: implement, next: [handoff] }
+  handoff:   { merge: human }
+```
+
+### The agent proposes, the host publishes
+
+On the evening of 27 November an implement stage finished the real work. It pushed the commit, opened the merge request, three checks were green. Then it returned its result wrapped in a Markdown code fence, and my adapter expected raw JSON. Exit code 1.
+
+The run stopped in "reconciliation required": the engine refuses to re-run a stage that might already have written to the forge. A blind retry would have pushed again on top of work that was already correct. We checked the branch, the draft and the commit on the forge, recovered the stored output without re-running anything, and the first fix was to accept a fenced block.
+
+The next day it happened again. This time the agent added a sentence before the fence, and returned a short commit hash where recovery needed the full one. The first fix had covered exactly one case. So I stopped patching and asked for offline probes against all five adapters. Three behaviours: one rejected ambiguous output, two took the last block they found, two trusted their CLI's structured field. The fix that holds is one shared validator in the engine, not smarter parsing in every adapter.
+
+Review comments taught the same thing. In a real run the implementing agent didn't reply inline on the review threads, and the flow expected it to. I asked whether we could enforce that across every CLI, or whether I was asking the wrong layer. Wrong layer. Now the host publishes the commits and the replies. The replies cite the verified commit hash. The threads stay open, because resolving one is the reviewer's call, not the author's.
+
+If a side effect matters, it doesn't belong to the model.
+
+### A review that can't close is not a review
+
+The blueprint caps automatic review at two rounds. On 28 November, after round two came back with changes requested, the orchestrator overrode the transition and sent the run to handoff. The round-one findings were still open, and nobody had fixed them.
+
+The cap was meant to limit reviews, not skip fixes. I wrote down what I expected: implement, review one, implement, review two, implement, then a human checks the last changes. We changed the engine to work that way.
+
+There was a quieter bug too. A finding missing from round two isn't proof it was fixed. It may just not have been found again. The reviewer now gives an explicit verdict on each earlier finding, tied to the verified commit.
+
+### Merge is always human
+
+Auto-merging application code is out of scope on purpose. The factory can auto-merge only its own definitions, and only to repos I configured for it.
+
+On 30 November I asked an agent how to configure the factory's own repo. It recommended trunk: merge ticket by ticket. I pushed back. If the image or the engine changes between two tickets, merging one of them can break the thing that has to run the next one. The agent reversed. I set epic branches, and the same exchange added a second rule: pin the engine and the sandbox image. With a floating `latest` tag, ticket three can run on a different factory than ticket two.
+
+## Part 2: the pair earns the role, not the model
+
+The factory has five adapters: Codex CLI, Claude Code, Antigravity, OpenCode and Pi. Each harness can run its official model through a subscription, or a different model through a LiteLLM gateway, including open-weight models from Chinese labs. The question I care about isn't "which model is best". It's which pair I can trust with which job.
+
+At the end of November I asked for something easy to say: a non-official model inside a harness should behave almost as if it were the harness's own. Same output limit, same effort, same context window. And I wanted that proven, not assumed.
+
+"Model X works well" isn't a testable claim. A candidate is a tuple:
+
+`profile + model route + harness and version + role + sandbox image + adapter`
+
+Change any part and the evidence expires.
+
+### The ladder
+
+1. **Discovery.** Which models and client versions are visible, without running a generation.
+2. **Canary.** It costs quota. Read a value from a file through a tool, replay it exactly, return valid JSON, reach a terminal event. Each capability comes back passed, partial, failed or unknown, and unknown means no evidence, not "probably fine". Writer roles also need edit, resume and compaction.
+3. **Role probes.** Triage has to ask for a missing source instead of guessing. Review has to catch a planted defect, a function that authorizes a release when a check failed, then approve the fixed version without inventing findings. Handoff has to keep facts apart from a decision that belongs to a person.
+4. **Real-task benchmark** on a pinned commit, isolated, no pushes. Deterministic checks first, an optional blind judge, and an invocation cap set before anything is queued.
+5. **Cost** only from real billing receipts: cost per successful task, retries included.
+6. **Recommendation rule.** The UI recommends a pair only with a live canary on the exact same identity and every mandatory capability. Otherwise it abstains. I can always choose by hand. Every role has a primary plus an ordered fallback list for when quota runs out, and a pinned stage ignores per-run overrides.
+
+<figure>
+  <Image
+    src={diagramQualificationLadder}
+    alt="Qualification ladder for harness and model pairs: discovery, canary, role probes, real-task benchmark, cost receipts, recommendation rule; a five-harness by three-model-type matrix with no results shown."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>The six-step qualification ladder and five-by-three harness and model-type matrix.</figcaption>
+</figure>
+
+### What the data said
+
+An exploratory audit on 28 November ran 60 CLI invocations and 24 direct requests across six gateway routes and five harnesses. Summed across routes, exact results came out at Codex CLI 12/17, Claude Code 7/12, OpenCode 8/8, Pi 8/9, Antigravity 0/14. Configurations varied, so that's an index, not a leaderboard.
+
+<figure>
+  <Image
+    src={diagramResultsHarnessModel}
+    alt="Real results, route and model names withheld. 28 November exploratory audit, exact results per harness summed across six gateway routes: Codex CLI 12 of 17, Claude Code 7 of 12, OpenCode 8 of 8, Pi 8 of 9, Antigravity 0 of 14. 30 November, same coding route on two harnesses: Codex CLI passed 2 of 2 tasks averaging 424.5 seconds, Pi 1 of 2 averaging 106 seconds."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>Exploratory audit counts (28 November) and two-task coding benchmark comparison (30 November), with route and model names withheld.</figcaption>
+</figure>
+
+The next lesson was humility about attribution. The first canary series ran while the gateway was down. You can't blame a model for a response that never existed. Later a structured-output check came back "unknown" because our verifier couldn't read the events file. That failure was in the measuring.
+
+With the gateway back, I ran one read-only canary per pair. Pi and OpenCode passed. Claude Code running an open-weight model from a Chinese lab passed too, a pair that had produced no conforming result in three attempts during the audit. The adapters had changed in between. Codex CLI was partial: the client never sent the output-limit field, so the budget couldn't be verified. Antigravity failed. Against a mock relay, the configured effort reached the wire for all five clients and the output budget for four. One positive canary shows feasibility, not reliability.
+
+Then two benchmarks on small real tasks from the factory's own repo: a Bash 3.2 push guard and a TypeScript branch-name validator. On 30 November, the same coding route ran through Codex CLI and Pi. Codex CLI passed both tasks, averaging 424.5 seconds; Pi passed one, averaging 106 seconds. Both passed 4/4 checks on the Bash task; on TypeScript it was 3/3 against 2/3. Same model, different harness, different result. Two tasks is a tiny sample, but enough to stop me saying "the model is good" when I had measured a pair.
+
+The earlier run, on 27 November, put six candidates through the same two tasks: three gateway routes, each on Pi and OpenCode. The planner route passed both on both harnesses, the other four profiles one of two, and the blind judge's average scores stayed between 7.0 and 7.6 out of 10. My favourite finding came from that judge: all six shared the same subtle bug, normalizing the push target twice, and the deterministic checks didn't catch it. A leaderboard can rank six versions of the same mistake.
+
+### How I assigned roles
+
+On 30 November, by hand, with the data I had:
+
+| Role | Pair | Why |
+|---|---|---|
+| implement | a gateway coding route on Codex CLI; fallback: official subscription; next challenger: Pi on the same route for TypeScript | it had completed real tickets, across more than one attempt |
+| triage, handoff | a gateway planner route on OpenCode | its canary passed every requirement of the role |
+| clarifying, spec, planning | official-subscription baseline | no comparison justified a switch |
+| review | official subscription, pinned; fallback: a gateway route on Pi | the reviewer stays independent of whatever implemented the change |
+| judge | official subscription | baseline kept |
+
+Even for triage, after the canary passed, the UI said "Recommendation: none". A canary alone isn't enough when the role has no real-task benchmark, so it abstained. I'll take a tool that abstains over one that guesses.
+
+What I don't have is the head-to-head: official model against open-weight, same harness, same task. The official-subscription canaries never completed. One credential had expired, one CLI stopped at account routing before calling any model, one exited before giving a result I could verify. Zero canaries on official API keys. So if someone tells you an open-weight model in harness X is as good as the official one, my data can't confirm it or deny it. The rules for the next campaign are written down: same commit, prompts and limits, N agreed up front, caps on invocations and money, a stop criterion, one alternative at a time.
+
+## The same contract applies to me
+
+Three days before the first commit, the architecture spec went through a review council: three agent CLIs from three vendors, five rounds. In round three one of them refused to confirm, with ten blocking objections. In round four it still had eight open while another had none. In round five one reviewer found a gap nobody else had seen, deleted files and symlinks in an import step, and wrote the replacement text. Along the way I stopped one agent that was burning tokens on output length and told the next run to use high effort, not maximum.
+
+When runs started ending halfway through publishing, the tempting answer was a rewrite. The decision record on the table keeps three choices independent. Fix the critical bug in the existing shell first. Pilot strict TypeScript with a local SQLite store only for the implement-to-review slice, in observe-only mode. Keep the five CLIs as the reference, and try an SDK only with evidence of a limit, a budget and a baseline to compare against. It's still a proposal awaiting approval. I'd rather argue about a proposal than undo a rewrite.
+
+## What I don't know yet
+
+I can't give you a number for "faster". I don't have a cost per merged change, because no billing receipt has been reconciled yet, and I won't make one up. I haven't proven that the gateway enforces output budgets. I have no multi-run reliability numbers per pair, no official-versus-open-weight comparison, and no benchmark probe yet for what writer roles commit and how they recover after an interruption. Everything runs on one host, a Mac with Docker. The review loop is much better than it was, and not solved.
+
+What I'm sure of is the shape. A faster assistant makes me faster. A factory makes me responsible for a system: what it can do alone, what it must ask, what it must refuse to retry, which pair is allowed to do which job, and who presses merge.
+
+If I had to start again, I'd write the contract first and pick the pairs second.
