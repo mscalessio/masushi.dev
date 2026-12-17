@@ -1,0 +1,189 @@
+---
+title: "The approval gate is the product"
+description: "Human approval in an agent is not friction to remove later. It sets what the agent does alone, what you see, and what a no means. Tracky's Analyst as proof."
+pubDate: 2026-12-17
+tags:
+  - ai
+  - agents
+  - softwareengineering
+  - opensource
+heroImage: ./hero.png
+heroAlt: "The approval gate is the product, masushi.dev."
+canonical: https://masushi.dev/blog/the-approval-gate-is-the-product
+draft: false
+---
+
+import { Image } from 'astro:assets';
+import figTwoToolsets from './fig-two-toolsets.png';
+import figApprovalPath from './fig-approval-path.png';
+
+There is a common way to talk about human approval in agents: friction. A speed bump you keep until the model is good enough to remove it. I think that framing gets the design backwards.
+
+Here is the concrete case. In Tracky, the AI Analyst can read your accounts, your spending and your plan. On its own, it cannot change any of it. When it wants to move a budget, it has to ask. The card says "Your approval is required", shows the amount, the bucket and the month, and has two buttons: Approve and Deny. Nothing is written until you press Approve.
+
+That card is not a safety add-on. It is the part of the product that decides what the product is allowed to be.
+
+## Disclosure first
+
+I maintain Tracky, an open-source personal finance app ([repo](https://github.com/masushidotdev/tracky), MIT, site at [trytracky.app](https://trytracky.app)). This is not a pitch. It is one public codebase I can point at. The claims below point back to the codebase, and the permalinks at the end are pinned to commit `384e4e9` (5 December 2026). If I'm wrong, you can see it.
+
+Earlier this week I wrote about a human gate on the spec in a [coding-agent software factory](https://masushi.dev/blog/a-software-factory-is-not-a-smarter-coding-assistant). This is the same principle where the thing being changed is someone's budget.
+
+The mechanics are not mine. Tool approval comes from the AI SDK (`ai`, version 6) and the Convex Agent component (`@convex-dev/agent`). What the repo adds is a set of decisions about where to use it, and those decisions are what this post is about. They start in ADR 0005. The previous Analyst was read-only. That ADR says it could not reliably resume an answer after a reload, expose structured tool activity, or "ask the user to approve a write". The rebuild targets all three.
+
+## 1. The gate lives in the tool, not in the prompt
+
+Six tools can change data: `setPlanAssigned`, `setPlanTarget`, `createMoneyBox`, `createPlannedExpense` and `bulkRecategorize` in `convex/analyst/tools/write.ts`, and `rememberFact` in `memory.ts`. Each one is declared like this:
+
+```ts
+export const setPlanAssigned: Tool = createTool({
+  description: 'Set the assigned amount for one active-Plan bucket and month. Requires explicit user approval.',
+  inputSchema: planAssignedInputSchema,
+  needsApproval: true,
+  execute: async (ctx, input) => {
+    await ctx.runMutation(analystFunctionRefs.setPlanAssignedForAgent, {
+      userId: requireUserId(ctx.userId),
+      /* ... */
+    });
+  },
+});
+```
+
+`needsApproval: true` turns the model's tool call into an approval request. `execute` runs only after the user approves.
+
+The system prompt says the same thing: any write "requires explicit approval in the UI through needsApproval". But the prompt is the belt. The flag is the braces. A prompt is a request to the model. A flag on the tool is a property of the system. If the model ignores the instruction, the write still doesn't run.
+
+The client never executes anything either. The ADR says the client sends the approval ID back to an authenticated mutation and "never executes a proposed write locally". That mutation, `respondToApproval` in `chat.ts`, checks that the thread belongs to the signed-in user before it approves or denies.
+
+## 2. The strongest gate is the tool you never hand over
+
+Tracky also runs the Analyst unattended: a daily health score, spending anomalies, a monthly report, a subscription review. Those jobs get a different toolset in `tools/index.ts`. It has read tools, a debt-payoff comparison, a what-if simulator, and chart and table presenters. No write tools. No web search.
+
+A test pins it: the proactive toolset must not contain `setPlanAssigned`, `setPlanTarget`, `createMoneyBox`, `createPlannedExpense` or `webSearch`. A second test says the same for `rememberFact` and `bulkRecategorize`. The monthly report prompt also tells the model to never request or perform a write, but again, that's the backup, not the control.
+
+I don't ask a scheduled job to wait for a human who isn't there. I don't give it the tool. An approval request nobody will see is not a gate. It's a stuck job.
+
+<figure>
+  <Image
+    src={figTwoToolsets}
+    alt="Two panels. Interactive chat: read tools, what-if and charts, web search, and six write tools each marked needsApproval true. Scheduled reports: read tools, what-if and charts, no web search, no write tools."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>Two toolsets, same agent component: scheduled reports have no write tools at all.</figcaption>
+</figure>
+
+## 3. The human has to see the thing
+
+An approval is worth something only if the person can judge what they're approving. So the card is per tool, in `tool-confirmation.tsx`. For a plan assignment it shows the bucket, the month and the amount with its currency. For a bulk recategorization it shows how many transactions change, and a preview of the first five.
+
+Next to it there can be an advisory risk badge. I want to be careful here, because it's the part that sounds smarter than it is. The router is a pure function in `writeGuardBadge.ts`:
+
+```ts
+export function routeWriteGuardBadge(answer: { risk?: string; autoApprove?: number; recordCount?: number }): WriteGuardBadge {
+  if (answer.risk === 'high-block') return 'block';
+  if ((answer.recordCount ?? 1) > 10) return answer.risk === 'low' ? 'confirm' : 'block';
+  if (answer.risk === 'needs-confirmation' || (answer.autoApprove ?? 0) < 0.75) return 'confirm';
+  return answer.risk === 'low' ? 'safe' : 'confirm';
+}
+```
+
+Money-moving and structural writes are never "low" risk, and a missing answer falls closed to "confirm". The caller, `writeGuard.ts`, derives the badge from the tool name and the record count only. Its own comment says no approval input is sent to an external endpoint, and that it "never bypasses needsApproval and never executes anything".
+
+Two details show up only if you read past the signature. The caller passes no `autoApprove` score, and a missing one counts as zero, so `safe` can't come out today. In practice you get `confirm` for single writes and for bulk writes of up to ten rows, and `block` for eleven to fifty. And `block` is a label. The Approve and Deny buttons are disabled only while a response is in flight, never by the badge. Even a "block" doesn't take the decision away from the user, and if the badge lookup fails, no badge renders and approval is still required.
+
+## 4. Denial is a result, not an error
+
+This is the part I'd have underbuilt.
+
+Say the Analyst proposes two budget changes in one step. I approve one and deny the other. Three things can go wrong. The model resumes after the first click. A sibling request gets auto-denied. Or the model writes a summary saying both changes went through, because both are sitting in its context as proposals. The execution plan lists exactly these as one hardening item: a decision must not "prematurely resume generation, auto-deny sibling requests, or let a denied proposal be summarized as a successful write".
+
+The repo handles it on the server, not in the model:
+
+- Every decision is persisted. `approvalBatchState` counts requested, approved, denied and pending approvals for the step that owns the request. If any is still pending, `respondToApproval` returns without resuming the model.
+- Every denial carries a fixed reason: "The user explicitly denied this proposed change. It was not executed and must not be reported as successful."
+- When the model does resume, the server injects a block marked `trusted="server"` with the counts. It says denied writes were not executed, and that the answer must not claim every proposal succeeded when the denied or failed count is nonzero.
+
+The core prompt backs it with one sentence I now repeat to myself: "a proposed tool input or approval request is never evidence of success."
+
+There is a unit test with 17 proposed writes, 16 approved and 1 denied. That is a test fixture, not an incident. The real run is smaller. The execution plan records it from the development deployment on 13 July 2026: a two-write batch created only the approved Dining budget, left the denied Transport budget absent, and the final summary matched. A denied bulk recategorization changed no transactions. An approved one changed both, and a second approved batch restored the originals.
+
+If "no" is not a first-class outcome, the gate is decoration. After a denial the UI says "You denied this proposed change. No data was changed." The data and the message have to agree.
+
+<figure>
+  <Image
+    src={figApprovalPath}
+    alt="Flow of one write: the model proposes it, the request is saved, the human decides. Approve leads to execute and a second set of checks, then done. Deny leads to not executed and the model being told it was denied."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>One write, from proposal to data. Vermilion marks the human step.</figcaption>
+</figure>
+
+## 5. Approval is not validation
+
+Approval proves intent. It doesn't prove the payload is valid, that it belongs to the user, or that it matches the current state. After you press Approve, the mutations in `writes.ts` check everything again.
+
+- The currency must match the active plan, or it throws.
+- Buckets, categories and accounts are resolved by name. No match throws "was not found". Several matches throw "is ambiguous".
+- A bulk recategorization takes 1 to 50 changes with no duplicates. Every transaction must belong to the user. Every category must fit its classification. All of that is checked before the first row is patched, so one bad row rolls back the batch.
+
+Tests cover the last part: all validated changes apply together, an incoherent category aborts the whole batch, and a transaction from another user is rejected before anything changes.
+
+But preflight can't cover what the human never saw. The card shows five rows out of up to fifty. The server guarantees that row 37 belongs to you and maps to a coherent category. It can't tell whether row 37 should be in that category. The gate is only as good as what the human can judge, and for a big batch that is less than the word "approved" suggests.
+
+## 6. A surface that can't show the preview can't approve
+
+The Analyst can also be reached from Telegram. The bot can read and talk, but it cannot approve. When a request needs confirmation, the reply is: "This request needs confirmation. Open the same conversation in the Tracky web app to approve or deny it; I never auto-approve changes."
+
+The rule I took from it: approval belongs where the preview is. A chat message can't carry the structured card or a multi-row preview, so it hands the decision to the surface that can, on the same persisted thread.
+
+## What the gate does not do
+
+This is the part that matters if you're copying the design.
+
+**The gate is in the tool layer, not the data layer.** The internal mutations take a user ID and arguments. They don't accept or verify an approval themselves. They trust that `execute` ran only after the framework got a yes. I think that's a reasonable split, but the guarantee is "no tool call executes without approval", not "no write exists without one". Any internal caller that invoked those mutations directly would skip the gate.
+
+**Nothing enforces "every write tool is gated".** The flag is set on all six tools. But my grep of the tests finds it read for four: `setPlanAssigned`, `setPlanTarget`, `rememberFact` and `bulkRecategorize`. No test names it for `createMoneyBox` or `createPlannedExpense`, and no test walks the toolset and fails if a new write tool forgets the flag. A seventh tool could ship ungated and the suite would stay green. That's the next test I'd write.
+
+**The bulk preview shows five rows of fifty.** The compensation that does real work is the atomic preflight in the mutation. The badge adds a label: it says "block" for eleven or more rows, and as we saw, it blocks nothing.
+
+**The `safe` badge is dead code today.** I'm fine with that. A label that can't say "safe" is the right failure for a money app. But it needs a score nothing supplies yet.
+
+**The feature flag is not authorization.** The Analyst is shown only when a build-time frontend flag (`VITE_ANALYST_ENABLED`) is set. ADR 0016 says plainly that it is "not an authorization or spending control" and that direct Convex calls remain possible under existing authorization. The per-user checks live on the server.
+
+**Some failure cases were never run live.** The repo's own notes say forcing lease loss, reusing a consumed Telegram link code, and originating a write from Telegram were covered by deterministic tests, not by fault injection on live data.
+
+## What I don't know
+
+I don't know how often people approve or deny after seeing a card, and I can't find an event for it in the analytics code. I don't know whether people read the preview or press Approve on reflex. The user docs tell them to check amount, currency, account, category, date and recurrence. That is advice, not evidence. If the answer is "most people approve everything without reading", the gate is weaker than this post makes it sound, and the fix is a better preview, not fewer previews. I'd rather say that than invent a rate.
+
+## Five questions before you build one
+
+1. If you deleted the system prompt tomorrow, would every write tool still stop for a human?
+2. Which unattended jobs run on a toolset that has no write tools at all?
+3. Can the person clicking Approve see everything they're authorizing, or is part of it behind a summary?
+4. When one write in a batch is denied, what stops the model from saying everything succeeded?
+5. Which surfaces can't show the preview, and are they kept out of the approval path?
+
+I used to read the approve button as the price of not trusting the model. After building this, I read it the other way round. It's what lets me hand the model the tool at all.
+
+## Sources
+
+All at commit `384e4e9` of [masushidotdev/tracky](https://github.com/masushidotdev/tracky):
+
+- [docs/decisions/0005-analyst-agent-rebuild.md](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/docs/decisions/0005-analyst-agent-rebuild.md) and [0016-analyst-env-gating.md](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/docs/decisions/0016-analyst-env-gating.md)
+- [docs/execution-plans/analyst-agent-rebuild.md](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/docs/execution-plans/analyst-agent-rebuild.md)
+- [convex/analyst/tools/write.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/tools/write.ts), [memory.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/tools/memory.ts), [index.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/tools/index.ts)
+- [convex/analyst/proactive/tool-boundary.test.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/proactive/tool-boundary.test.ts) and [phase3-tool-boundary.test.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/phase3-tool-boundary.test.ts)
+- [convex/analyst/prompts/core.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/prompts/core.ts) and [monthlyReport.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/prompts/monthlyReport.ts)
+- [convex/analyst/chat.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/chat.ts) and [approvalBatch.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/approvalBatch.ts)
+- [convex/analyst/writeGuardBadge.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/writeGuardBadge.ts) and [writeGuard.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/writeGuard.ts)
+- [convex/analyst/writes.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/writes.ts) and [bulk-recategorize.test.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/bulk-recategorize.test.ts)
+- [src/content/user-docs/en/analyst-notifications-automations.mdx](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/src/content/user-docs/en/analyst-notifications-automations.mdx) and [src/lib/analytics/events.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/src/lib/analytics/events.ts)
+- [src/components/banking/analyst/tool-confirmation.tsx](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/src/components/banking/analyst/tool-confirmation.tsx) and [tool-part.tsx](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/src/components/banking/analyst/tool-part.tsx) and [tool-part.tsx](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/src/components/banking/analyst/tool-part.tsx)
+- [convex/analyst/telegramCore.ts](https://github.com/masushidotdev/tracky/blob/384e4e92a22c90a25c05aea2d86ea56f848cb145/convex/analyst/telegramCore.ts)
