@@ -1,0 +1,122 @@
+---
+title: "Two review rounds, then write the debt down"
+description: "How I set up agent code review at work using a self-review, a second agent on a different model, a cap of two rounds, and a markdown tech debt tracker."
+pubDate: 2026-12-18
+tags:
+  - ai
+  - agents
+  - softwareengineering
+  - codereview
+heroImage: ./hero.png
+heroAlt: "Two review rounds, then write the debt down, masushi.dev."
+canonical: https://masushi.dev/blog/two-review-rounds-then-write-the-debt-down
+draft: false
+---
+
+import { Image } from 'astro:assets';
+import figReviewLoop from './fig-review-loop.png';
+import figDebtTracker from './fig-debt-tracker.png';
+
+In my previous post, [Every cleanup becomes a rule](https://masushi.dev/blog/every-cleanup-becomes-a-rule), a second agent on a different model reviewed the rules that a gardener agent wrote and found real bugs in them. At work, on a project where agents write most of the code, every change to the main branch goes through a review loop on every merge request.
+
+The author agent reviews its own diff first. A second agent on a different model then reviews the merge request, up to a hard cap of two rounds. Whatever nobody reviewed goes into a markdown tech debt tracker inside the repository.
+
+The rules and the example below come from the project instructions and the git history at work from 7 to 11 December 2026.
+
+<figure>
+  <Image
+    src={figReviewLoop}
+    alt="Review loop diagram: self-review by the author agent, then round 1 and round 2 by a different model, with a hard cap of 2 rounds. Zero blockers lead to a clean verdict and merge. Blockers left or quota out lead to the tech debt tracker, with new commits on top of the last reviewed SHA."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>The review loop on one merge request: self-review, two rounds at most, then merge or the debt tracker.</figcaption>
+</figure>
+
+## Self-review and model separation
+
+The loop begins before the second agent inspects the branch. The author agent reviews its own diff and commits what it fixes. In the git history from 9 to 11 December, several tickets contain separate commits named after fixes from the author's review. The author agent made those commits before the second agent saw the branch.
+
+Once the author agent pushes those commits, a second agent on a different model reviews the change. On 9 December I decided that rule and recorded it in an architecture decision record. The reviewer is never the model that wrote the change. The review stays between different model families.
+
+## How the review command runs
+
+A command in the repository starts every review.
+
+The command runs four steps on the merge request:
+
+- It creates a throwaway git checkout of the branch inside a sandbox and grants the reviewer read permission on that checkout only.
+- It counts the rounds per merge request, tells the reviewer which round it is on, and stops after the second round.
+- It asks the reviewer for structured output that must match a JSON schema.
+- It records the verdict as a note on the merge request.
+
+On 9 December I also changed the reviewer configuration. Earlier, the setup included a fallback reviewer. I removed the fallback and left a single reviewer in place. I recorded the consequence in the same decision record. When the reviewer's quota runs out, the review cannot run until the quota renews. That consequence showed up in the git history the next day.
+
+## Blocking points and suggestions
+
+The reviewer splits its findings into blocking points and suggestions.
+
+Blocking points become discussions on the merge request. The author agent writes the fixes. It cannot close those discussions. Only the reviewer closes them in the next round.
+
+Suggestions arrive in a single note, with no discussion to resolve. The author agent applies the cheap suggestions during the current round. It puts the other suggestions in a follow-ups section at the bottom of the ticket, with a link to the note. Those items become planned work in the current plan or a later one. Suggestions never start extra review rounds.
+
+If the author agent disagrees with the reviewer on a blocking point, it stops. It brings the disagreement to me, with the link to the discussion and its own recommendation. A third round runs only if I say yes.
+
+## Fixing the whole class of a bug
+
+When a reviewer opens a blocking point, the project instructions tell the author agent to fix the whole class of the problem. The author searches the diff for the same mistake in other callers, other states, and other paths of the same flow. It fixes every instance it finds, adds a test for the class, and replies in the discussion with the commit hash and the variants it closed.
+
+The instructions include a number from an earlier plan at work. On that plan, 14 of the 22 blocking points raised in later rounds were points that had already been "fixed" with a patch for the exact reported scenario.
+
+The instructions also cover recurring edge cases in one flow. When one flow keeps producing edge cases, the author agent changes approach and stops adding patches. The example in the instructions uses one atomic operation in place of two calls.
+
+## After round two
+
+The review command stops after round two. If blocking points remain open after the second round, the author agent follows three steps:
+
+1. It fixes every open blocking point in new commits on top of the last reviewed commit. It never rebases, so the reviewed history stays intact.
+2. In a separate commit, it adds a row to the tech debt tracker.
+3. It pushes the branch, waits for a green pipeline, and runs the merge command. The merge command resolves each blocking discussion by naming the commit that fixed it and merges the branch, or lists what is missing.
+
+## The tech debt tracker
+
+As of 10 December, the tech debt tracker is a markdown table in the repository. It holds one debt item per line, and each line links to the code or the document it concerns. Anyone who introduces known debt adds a row in the same merge request.
+
+Every entry for unreviewed fixes must be a real table row, outside any comment or code block. Each row carries four fields:
+
+- the link to the merge request
+- the 8-character hash of every fix nobody reviewed
+- what each commit corrects
+- the files involved
+
+<figure>
+  <Image
+    src={figDebtTracker}
+    alt="Markdown table titled Shape of an unreviewed-fix row, with placeholder values only: Merge Request MR !123, Unreviewed SHAs a1b2c3d4 and e5f60718, What each commit corrects, Files involved src/seed.ts and src/guards.ts."
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+  <figcaption>One row of the tech debt tracker for unreviewed fixes, with placeholder values.</figcaption>
+</figure>
+
+## One ticket from 10 December
+
+On 10 December 2026, the tenth ticket of a ten-ticket plan went into review. The second agent completed round one and returned two blocking points and one suggestion. Then its quota ran out. Because I had removed the fallback reviewer on 9 December, round two could not run until the quota renewed. I decided to close the review rounds there.
+
+The author agent fixed the round-one findings in two commits. The first commit added tests for the resume paths of two seed scripts. The second commit moved an invariant for the default draft into a check shared by two guards, with a test for a value set by someone else.
+
+An agent then verified both fixes by hand. It removed each guard in turn and watched the matching test fail.
+
+Neither commit had a review from the merge loop, so both went into the tech debt tracker with their hashes, marked as needing review.
+
+After that, another agent re-read those same fixes and confirmed two findings. A third commit fixed them. Because the merge loop did not review that third commit either, the tracker lists it as unreviewed too.
+
+A review of that merge request raised one more gap with no fix yet. A seed script checks whether a half-finished record is still untouched, then saves it with an update that has no precondition. If someone changes the record between the read and the save, the script overwrites that change. The window is a few milliseconds and opens only when the script resumes an interrupted launch. Closing it needs a version check on the update. That gap went into its own row in the tech debt tracker, linked to the code.
+
+## Next post
+
+On Monday 21 December, I will write about another change from that same week, when plans, specs, and architecture decision records moved out of the repository into the issue tracker. Under a rule from 11 December, a decision counts only if someone other than the proposer closes it with an "Accepted" note.
