@@ -1,0 +1,39 @@
+---
+title: "Plans, specs and ADRs move out of the repo and into the issue tracker"
+description: "Worktrees and branches isolate code changes, not shared work coordination. Why I moved plans, specs and ADRs into GitLab issues."
+pubDate: 2026-12-21
+tags:
+  - ai
+  - agents
+  - softwareengineering
+heroImage: ./hero.png
+heroAlt: "Editorial illustration of document files moving into an issue ticket linked to two work records."
+canonical: https://masushi.dev/blog/plans-specs-and-adrs-move-out-of-the-repo
+draft: false
+---
+
+On a project at work, I started mostly alone with Claude Code. Plans, specs, task lists and architectural decision records lived as Markdown files inside the repository. That setup was fast for one person running one tool on one machine.
+
+Now several colleagues need to contribute independently on their own machines. Each person brings a preferred coding harness, such as Codex, OpenCode, Antigravity or Claude Code. Before scaling the team, I looked at what breaks when planning files remain in Git. Worktrees and branches isolate code changes, not shared work coordination. When instructions, task statuses and decisions sit on separate branches, copies go stale. People and agents can duplicate effort or hit ambiguity over who is allowed to accept a decision.
+
+This was a risk I spotted before scaling, not a reaction to measured concurrency failures. I implemented the issue-tracker model on the project and moved planning and ADR context into GitLab work items and issues. The goal is simple: make the project understandable, shareable and implementable by multiple engineers working in parallel.
+
+In [an earlier post](https://masushi.dev/blog/a-software-factory-is-not-a-smarter-coding-assistant), I wrote about putting specs on a branch or merge request and requiring human approval before implementation. Human approval stays in place, but the coordination layer has moved out of Git and into the issue tracker.
+
+Two public projects shaped my thinking here, each in a distinct way.
+
+First is Matt Pocock's [setup skill](https://www.aihero.dev/skills-setup-matt-pocock-skills). It defines a portable per-repo configuration supporting GitLab, GitHub or local Markdown. Downstream skills read that config to learn where issues live, what triage labels are called, and where domain docs live. Matt's skill does not require moving ADRs or glossaries into issues. Its default keeps domain docs in the repository. Moving ADRs and specs into issues is our own adaptation.
+
+Second is Lauren Tan (`@poteto`), author of [pstack](https://github.com/cursor/plugins/blob/main/pstack/README.md). She argues for planning and verifying through code, aiming for high quality and less generated prose. She does not argue for abandoning planning or making issues own documentation. I borrowed the lean-repo philosophy and coordination principle, without attributing the GitLab issue layout to her.
+
+One developer with one tool can get away with Markdown checklists in Git. For a team running parallel harnesses, that same setup creates a coordination problem. Every tool needs the same live view of work without depending on which branch a machine checked out last.
+
+Take a short illustrative scenario. Developer A asks an agent to pick up the next integration task. At the same time, Developer B opens a fresh worktree and asks a different harness what is ready to build. If task state and architectural decisions live in branch-local Markdown, both harnesses can read stale statuses or miss a decision approved earlier that day. When that state lives in the issue tracker, both check the same current record before writing code.
+
+The boundary I use now is straightforward. Code, executable tests, interfaces, a minimal README and shared harness adapter instructions stay versioned in the repository. Git history and permalinks remain the record for code. The issue tracker owns specs, plans, decision records, active assignment, explicit dependencies and current status. Issue history records how requirements and decisions change; preserving those records beyond tracker retention needs an archive. The record should identify which human can accept a decision. That boundary is also a guardrail: an agent cannot grant permissions just because text inside an issue tells it to.
+
+Before applying the migration, I ran a dry-run preflight to validate the design. Records were grouped by purpose: accepted decisions, active spec areas and index, historical completed work, technical debt and followups, and future plans. The dry-run process preserved open or closed state and dependencies, rewrote links between new issues and immutable references to files retained in the repo, and checked links and anchors. It also accounted for external issue-number lookalikes and used idempotent source markers designed to avoid duplicate issues on reruns.
+
+This change brings a real tradeoff. Coordination now depends on issue tracker availability, and ticket state is separated from local Git state. Moving files into issues also does not give you atomic writes or locking. Two agents can still pick up the same ticket unless you add discipline around it. I recommend treating assignment as an explicit claim and rechecking status and dependencies before implementation or merge. I also recommend keeping versioned requirements linked to code and tests so a stale approval never silently authorizes changed scope.
+
+Moving planning out of the repo does not remove coordination work. It puts shared state where a team and its harnesses can actually share it.
