@@ -1,0 +1,113 @@
+---
+title: "Benchmark the harness and the model together"
+description: "Public coding-agent leaderboards rank models on shared tasks. I run a harness-by-model matrix on tasks from my own repository with hidden checks and a blind judge."
+pubDate: 2026-12-23
+tags:
+  - ai
+  - agents
+  - benchmarks
+  - softwareengineering
+canonical: https://masushi.dev/blog/benchmark-the-harness-and-the-model-together
+heroImage: ./hero.png
+heroAlt: "Benchmark the harness and the model together; a conceptual grid of harness-model pairs, not a ranking."
+draft: false
+---
+
+Public leaderboards rank coding agents on shared tasks. On 14 December 2026, I read the [Artificial Analysis Coding Agent Index](https://artificialanalysis.ai/agents/coding-agents) and its [benchmarking methodology](https://artificialanalysis.ai/methodology/coding-agents-benchmarking). Version 2.1 averages three benchmarks across 322 tasks with equal weight and three attempts per task:
+
+- FrontierCode-AA 2.0 has 132 software engineering tasks. Artificial Analysis keeps those tasks private. Its rubric mixes blocking and non-blocking checks. Failing a blocking check gives 0, and passing attempts score from 70% to 100%.
+- Terminal-Bench 4.1 has 66 agentic terminal tasks. The methodology page lists the task names. Scoring uses test-suite pass or fail as pass@1.
+- SWE-Atlas-QnA-AA has 124 repository Q&A tasks. Hugging Face hosts the dataset and judge configuration. Scoring uses Scale AI's binary Task Resolve Rate as pass@1.
+
+The site compares agents, models, and execution settings. It publishes cost per task, tokens, and execution time next to the score.
+
+At work, I have a narrower question. I want to know which CLI harness and which model fit each role in my project across planning, coding, and reviewing. The same model produces different diffs and test results behind two harnesses. My software factory benchmarks the harness and model pair together on project-specific tasks, with hidden checks and a blind judge.
+
+## How the benchmark runs
+
+A benchmark suite is a YAML file. It pins a base commit and lists tasks for one role, such as triage, spec, implement, or review. Each task defines a prompt and hidden deterministic checks. Every suite carries a version in its name, and every run records the suite hash.
+
+A worker runs inside a sandbox on the pinned commit. After the worker exits, the runner executes the hidden checks in the sandbox. The worker never sees those checks. They combine the test suite with a script that checks assertions from the spec.
+
+A blind judge then scores the candidate diffs alongside the check results. The runner shuffles candidates with a system random generator and labels them Candidate A, B, C, and so on. The judge prompt omits model, harness, and provider names. It tells the judge never to guess identities and never to reward longer code or extra abstractions.
+
+The rubric has five weighted dimensions, and the judge scores each as an integer from 0 to 10:
+
+- Correctness, 35%
+- Completeness, 20%
+- Tests, 20%
+- Code quality, 15%
+- Safety and hygiene, 10%
+
+If a candidate fails a required check, the rubric caps correctness at 3 and limits the verdict to fail or partial.
+
+These runs test three harnesses: Pi, OpenCode, and Codex. I qualified Claude Code and AGY with canary runs. The open-weight models, DeepSeek V4.1 Flash, GLM-5.3, GLM-5.3 Flash, and Kimi K3, reach the harnesses through a LiteLLM gateway at work. I compare them against frontier models on an official harness, in run 1 with GPT-6.2 Sol through the official Codex CLI on a subscription login.
+
+I choose the judge on purpose. It is generally an official harness with an official model. In the two judged runs below, the judge used an official CLI different from the candidate CLIs, and the results do not record its model.
+
+The pipeline can compute cost per successful task from imported billing receipts. I have not imported billing receipts for these runs, so I report no cost numbers here.
+
+## Run 1 on a demo suite
+
+On 26 November 2026, I ran a demo suite with two small coding tasks, a tiered pricing function and a strict RFC 4180 CSV parser, with the blind judge active. I tested GPT-6.2 Sol, the default model of the official Codex CLI, against DeepSeek V4.1 Flash on Pi and GLM-5.3 Flash on Pi.
+
+| Model | Harness | Avg score | Checks passed | Avg time |
+| --- | --- | --- | --- | --- |
+| GPT-6.2 Sol | Codex | 9.90 | 2/2 | 56.0 s |
+| DeepSeek V4.1 Flash | Pi | 9.60 | 2/2 | 57.0 s |
+| GLM-5.3 Flash | Pi | 8.45 | 2/2 | 90.5 s |
+
+All three passed every hidden check, so checks did not separate them. The blind judge did.
+
+On the tiered pricing task, the judge gave GLM-5.3 Flash a score of 7.9 and a partial verdict. Its tier validation did not require `discountPercent` to be an integer, which the spec asked for. My hidden checks did not test that rule.
+
+Diff sizes differed. On the CSV parser, GPT-6.2 Sol added 105 lines, GLM-5.3 Flash added 259, and DeepSeek V4.1 Flash added 358. On the pricing task, GPT-6.2 Sol added 167 lines, GLM-5.3 Flash added 451, and DeepSeek V4.1 Flash added 453. The blind judge gave the highest average score to the candidate with the shortest diffs.
+
+## Run 2 on two repository tasks
+
+On 27 November 2026, I ran a v1 suite from the factory's own repository, one attempt per cell, with the blind judge active. Three open-weight models ran through LiteLLM across Pi and OpenCode.
+
+The two tasks test two different things:
+
+- A guard for protected branches and push targets in portable Bash 3.2. Its spec sets hard fail-closed rules that hidden checks can test.
+- A pure TypeScript module that previews and validates workflow branches. Every candidate passed all hidden checks on this task, so only the blind judge separated code quality.
+
+| Model | Harness | Avg score | TypeScript | Bash | Checks passed | Avg time |
+| --- | --- | --- | --- | --- | --- | --- |
+| GLM-5.3 | Pi | 7.60 | 8.5 | 6.7 | 2/2 | 273 s |
+| GLM-5.3 | OpenCode | 7.40 | 7.3 | 7.5 | 2/2 | 195 s |
+| DeepSeek V4.1 Flash | Pi | 7.50 | 9.0 | 6.0 | 1/2 | 125 s |
+| DeepSeek V4.1 Flash | OpenCode | 7.00 | 7.9 | 6.1 | 1/2 | 103 s |
+| Kimi K3 | OpenCode | 7.20 | 8.6 | 5.8 | 1/2 | 144 s |
+| Kimi K3 | Pi | 7.20 | 8.5 | 5.9 | 1/2 | 185 s |
+
+On the Bash task, only GLM-5.3 passed all four hidden checks, on both harnesses. The other four cells passed three of four checks. On the TypeScript task, all six cells passed every hidden check. Judge scores on TypeScript ranged from 7.3 to 9.0, and verdicts included both pass and partial.
+
+Changing the harness shifted the score of the same model, and the direction flipped across tasks. For GLM-5.3, Pi scored 1.2 higher than OpenCode on TypeScript (8.5 against 7.3) and OpenCode scored 0.8 higher on Bash (7.5 against 6.7). For DeepSeek V4.1 Flash, Pi scored 1.1 higher on TypeScript, and the two harnesses were within 0.1 on Bash. For Kimi K3 the two harnesses were within 0.1 on both tasks.
+
+The blind judge reported two more things. First, all six candidates normalized the branch name twice in the push guard, which can compare a different name from the one the spec defines. Second, the patches it received for the TypeScript task were truncated, so its TypeScript judgments rest on the visible source and the passing checks.
+
+## Run 3 holding the model fixed
+
+On 30 November 2026, I ran a stricter v2 of the implement suite with hidden checks only and the judge off. It used a different pinned commit and a third hidden check on the TypeScript task, up from two in v1. That change makes run 3 incomparable with run 2.
+
+This run held the model fixed at DeepSeek V4.1 Flash through LiteLLM across two harnesses, Codex and Pi.
+
+| Harness | Checks passed | Bash task | TypeScript task | Avg time |
+| --- | --- | --- | --- | --- |
+| Codex | 2/2 | 4/4, 478 s, +446 lines | 3/3, 371 s, +558 lines | 424.5 s |
+| Pi | 1/2 | 4/4, 81 s, +320 lines | 2/3, 131 s, +771 lines | 106.0 s |
+
+Both harnesses passed all four Bash checks. On TypeScript, Codex passed all three checks and Pi passed two of three. On average, Pi ran about four times faster than Codex at 106.0 s against 424.5 s, while Codex passed all three TypeScript checks.
+
+## What these runs cannot prove
+
+As of 14 December 2026, the factory stores three benchmark runs with real models, all on coding tasks. Every cell is one attempt on two tasks. With one attempt per cell, a spread from 7.0 to 7.6 in run 2 may be signal or run-to-run variation. Artificial Analysis runs three attempts per task across 322 tasks. These runs demonstrate the method and rank nothing.
+
+Role coverage is narrow. The triage suite holds two tasks with no real-model runs yet, and spec, planning, and review have none either. Cost per successful task is missing until I import billing receipts.
+
+## Next step
+
+My next implementation step is a comparison against a filtered extract of the Artificial Analysis benchmarks. I have not built or run that extract yet.
+
+Terminal-Bench 4.1 publishes its 66 task names on the methodology page, and Hugging Face hosts the 124 SWE-Atlas-QnA-AA tasks with their judge configuration. FrontierCode-AA 2.0 stays out because Artificial Analysis does not release its tasks. I plan to keep the public tasks that fit an offline sandbox and score them with the same pipeline, hidden checks first and blind judge second.
