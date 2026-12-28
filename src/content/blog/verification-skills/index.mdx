@@ -1,0 +1,99 @@
+---
+title: "Verification skills: an agent that proves its change in the real app, without touching mine"
+description: "A repo-local verification skill runs the real app offline in a disposable home on a private port and collects evidence without touching my running instance."
+pubDate: 2026-12-28
+tags:
+  - ai
+  - agents
+  - softwareengineering
+  - testing
+heroImage: ./hero.png
+heroAlt: "Risograph illustration: a sealed black halftone box running an isolated copy on a private line, separated by a vermilion boundary from a second box."
+canonical: https://masushi.dev/blog/verification-skills
+draft: false
+---
+
+import { Image } from 'astro:assets';
+import figVerificationIsolation from './fig-verification-isolation.png';
+
+At work, I build and run a software factory where agents write most of the code. From the first commit on 26 November 2026, the repository reached 383 commits in nine days, as I described in [my overview of how the software factory works](https://masushi.dev/blog/a-software-factory-is-not-a-smarter-coding-assistant).
+
+When agents reported changes as done, I needed evidence of how the changed application behaved. Passing unit tests and type-checks does not establish that the changed application starts or behaves as expected.
+
+On 9 December 2026, I added a repo-local verification skill named `verify-factory-web` for the factory web application. The same commit added formal verification for stage custody. The app verification skill checks behavior in the running application, collects reproducible proof, and leaves my running instance untouched.
+
+## Why unit tests leave running behavior unverified
+
+Unit tests check selected behavior. Type-checks check static types. Passing these checks alone does not establish the behavior of the running application.
+
+When an agent edits the application, I want direct evidence from an actual run. For example, a check can ask whether an endpoint returns the expected response, a page includes the expected control, or a CLI command produces the expected output.
+
+I ran into this need for direct evidence on smaller tools too. In [my post on canary files for skill discovery](https://masushi.dev/blog/multi-harness-skills-in-t3-code), I checked configuration changes with canary files instead of guessing. In [my post on two review rounds and written debt](https://masushi.dev/blog/two-review-rounds-then-write-the-debt-down), I checked two guard fixes by deleting each guard and watching the matching test fail.
+
+For the factory web application, "done" means reproducible artifacts attached to the change.
+
+## Why the agent stays away from my running instance
+
+One way to check a web change is to point the agent at the application already running on my machine. A bad patch or server restart can affect that instance.
+
+Verification against my local setup risks touching real state files, real credentials, or processes I started myself. I need verification that leaves my local setup untouched.
+
+I applied the same isolation principle when I built the software factory. In [the software factory architecture](https://masushi.dev/blog/a-software-factory-is-not-a-smarter-coding-assistant), each stage runs in a throwaway container with no host worktrees and no SSH keys. Verification for the application uses an isolated environment for the same reason. That isolation makes real-app verification safe to run on every change.
+
+## How verify-factory-web isolates each run
+
+To make verification repeatable, I wrote `verify-factory-web` as a repo-local skill inside the software factory repository. The repository contains the verification procedure and its rules alongside the application code.
+
+<figure>
+  <Image
+    src={figVerificationIsolation}
+    alt="Isolated verification flow: disposable home, private port, offline run, collected artifacts, scoped teardown"
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+</figure>
+
+The skill specifies the following procedure:
+
+1. Start the application inside a disposable home directory. The application uses throwaway state in the disposable home directory.
+2. Bind the isolated application to a private port so it does not collide with or touch my running instance.
+3. Run offline with no live external calls and no real credentials.
+4. Exercise the changed path in the isolated application and collect evidence artifacts.
+5. Stop only the processes started during the verification run.
+
+Three hard rules govern `verify-factory-web`:
+
+- Never touch the real running instance.
+- Never read or write real state files or real credentials.
+- Shut down only the processes the skill itself started.
+
+I wrote those rules into the skill. The disposable home directory, offline mode, and private port separate verification state from my real application state.
+
+## What counts as proof
+
+An isolated run is useful only when it leaves evidence that I can inspect after the agent finishes. For `verify-factory-web`, a change is done when the agent attaches reproducible artifacts to the change. An agent summary gives only the agent's word. The artifacts show what the application produced during the run.
+
+The skill collects four types of evidence:
+
+- ARIA snapshots
+- Screenshots
+- HTTP responses
+- CLI transcripts
+
+The artifacts record different aspects of the run. ARIA snapshots record the rendered accessibility tree in plain text. Screenshots record the visible interface of the isolated application. HTTP responses record status codes and payloads from the isolated server. CLI transcripts record commands and their output.
+
+## What a verification skill does not prove
+
+An isolated offline verification skill has clear limits.
+
+First, `verify-factory-web` runs offline with no live external calls and no real credentials. An offline run does not verify live external integrations.
+
+Second, a disposable home directory contains throwaway state. Throwaway state does not establish behavior against accumulated real state unless the verification reproduces the relevant conditions.
+
+Third, a private port does not establish coverage of concurrent load or long-running behavior. The collected artifacts cover those conditions only when the checks exercise them.
+
+Fourth, the artifacts provide no evidence for paths the agent did not exercise.
+
+Before I call a change done, I need reproducible artifacts for the changed path. Any behavior those checks leave unverified remains an explicit limit of the change.
