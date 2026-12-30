@@ -1,0 +1,102 @@
+---
+title: "What broke when I trusted the machine in 2026"
+description: "Five concrete failures from running coding agents across Symphony, a software factory, Tracky, Redirections, and T3 Code in 2026, and the habits that survived them."
+pubDate: 2026-12-30
+tags:
+  - ai
+  - agents
+  - softwareengineering
+  - retrospective
+heroImage: ./hero.png
+heroAlt: "Risograph illustration: ledger lines on cream paper with five sealed black halftone boxes, one cracked with vermilion, and a vermilion check mark."
+canonical: https://masushi.dev/blog/what-broke-when-i-trusted-the-machine-in-2026
+draft: false
+---
+
+import { Image } from 'astro:assets';
+import fig2026FailureModes from './fig-2026-failure-modes.png';
+
+In 2026, I ran coding agents across my own repositories and at work. I tested an issue orchestrator on Rentello, configured five provider instances in T3 Code, built approval gates for Tracky, added cleanup rules in Redirections, and ran multi-round review loops in a software factory workflow at work. These examples show what I needed to verify outside the model's response.
+
+This post documents five lessons from 2026, the mechanism behind each failure, and the habits that remained.
+
+<figure>
+  <Image
+    src={fig2026FailureModes}
+    alt="Five 2026 failure modes and the boundary that caught each one"
+    widths={[640, 960, 1440]}
+    sizes="(min-width: 58rem) 44rem, calc(100vw - 2rem)"
+    loading="lazy"
+    decoding="async"
+  />
+</figure>
+
+## 1. A runtime mismatch looks like a workflow bug
+
+In March 2026, I ran [a smoke test of `openai/symphony` on Rentello](https://masushi.dev/blog/i-tried-to-run-symphony-for-real-on-rentello). `openai/symphony` expected a Codex-compatible app-server runtime. My `WORKFLOW.md` still contained a Claude-oriented runtime block.
+
+That mismatch produced timeouts and retry backoff noise in the logs. Those symptoms suggested a label routing bug between `exec:agent` and `exec:symphony`, or a `blockedBy` defect, even though the runtime configuration was wrong.
+
+After I fixed the runtime split, Symphony picked up issue `MAS-27` and moved the ticket to `In Progress`. Then the orchestrator hit stale Linear GraphQL schema assumptions. Linear returned two errors: `Field "identifier" is not defined by type "IssueFilter"` and `Cannot query field "blockedByIssues" on type "Issue"`.
+
+No workpad comment appeared on `MAS-27`. On the dashboard, the system looked active while the operational contract had broken.
+
+I kept two rules from that test. Verify the runtime protocol before you trace labels, and require an observable side effect such as a workpad comment before you trust a ticket status change.
+
+## 2. Global configuration breaks across shared provider instances
+
+In December 2026, I tried to share one skill library across five providers on one machine, as documented in [my T3 Code multi-provider skills setup](https://masushi.dev/blog/multi-harness-skills-in-t3-code). I installed 60 agent skills globally from `backnotprop/pstack`. Within ten minutes, all five provider instances in T3 Code had broken.
+
+No two provider instances failed in the same way. The different failures made it necessary to verify which configuration each provider loaded.
+
+To fix the setup, I put the skills in one canonical read-only upstream folder at `~/.agents/skills/` with zero upstream edits. Next, I placed canary files in every configuration slot to prove what each provider actually loaded. Finally, I verified zero leakage into standalone CLI runs: `claude -p`, `codex exec`, `agy -p`, and `opencode run`.
+
+For this setup, I needed one unchanged upstream folder, evidence of what each provider loaded, and checks that standalone CLI runs remained unaffected.
+
+## 3. Agent-written rules are code, and review loops still leave debt
+
+Two December 2026 posts documented automated rules and review loops: [every cleanup becomes a rule](https://masushi.dev/blog/every-cleanup-becomes-a-rule) and [two review rounds, then write the debt down](https://masushi.dev/blog/two-review-rounds-then-write-the-debt-down). An automated rule written by an agent can contain bugs just like application code. Review loops also leave gaps when reviewer quotas run out.
+
+On Redirections pull request #245, the gardener agent `samwise` removed 23 unused components and added a rule to keep them gone. A second agent on a different model reviewed the pull request and found two real bugs in that rule. First, the rule missed relative imports. Second, the rule counted `.deprecated` files and tests as real usage.
+
+Tracky #106 showed the same failure mode. The change passed 1,315 tests. Even so, the second model caught a defect in the new regex architecture rule. That rule could trigger on a local variable named `periodEndDate`. At the same time, the rule missed the same bug written under another name or as an inline `Date.UTC` calculation. Passing 1,315 tests did not establish that the new rule detected the intended bug without false positives.
+
+At work, where agents write most of the code, review loops showed two more failures. On an earlier plan, 14 of 22 blocking points in later review rounds had already been patched in earlier rounds with a narrow fix for the exact reported scenario. Those later findings showed that the earlier patches had not resolved the broader problems.
+
+Then external capacity ran out. On 10 December 2026, on the tenth ticket of a ten-ticket plan, the second model exhausted its quota after round one. Round one had returned two blocking points and one suggestion. Because I had removed the fallback reviewer on 9 December, round two could not run. Three follow-up commits landed without a merge-loop review. I logged all three commits in a Markdown tech debt tracker with their commit hashes so the missing review stayed visible.
+
+## 4. Prompts fail as approval gates, and denial is a tool result
+
+Tracky is an open-source personal finance app I maintain. In December 2026, I documented [the approval gate architecture in Tracky Analyst](https://masushi.dev/blog/the-approval-gate-is-the-product). Its Analyst proposes write operations during interactive chat.
+
+Tool registration enforces write permissions. In interactive chat, six write tools carry `needsApproval: true`. Scheduled reports never receive write tools or web search at all. Scheduled runs cannot call write tools because those tools are unavailable to them.
+
+Multi-tool steps also needed explicit approval handling in interactive chat. When the Analyst proposes two changes in one step and I approve one and deny the other, three failures can happen:
+
+- The model resumes after the first click.
+- A sibling request gets auto-denied.
+- The model summarizes both changes as completed.
+
+I addressed those failure modes in two places. First, I persisted every decision in `approvalBatchState` so the runtime waits while any request in the step remains pending. Second, I returned denial as a normal tool result. When I deny a proposed change, the runtime sends one fixed string: `"The user explicitly denied this proposed change. It was not executed."`
+
+The runtime records each decision and explicitly reports that a denied change was not executed.
+
+## 5. Benchmarks need fixed variables, and Git branches split shared plans
+
+On 30 November 2026, I ran [a paired benchmark of Codex and Pi](https://masushi.dev/blog/benchmark-the-harness-and-the-model-together) with the model fixed at DeepSeek V4.1 Flash through LiteLLM. Each coding agent ran two repository tasks, a Bash branch guard and a TypeScript task, against hidden deterministic checks. Codex passed 2 of 2 tasks. It passed 4 of 4 Bash checks and 3 of 3 TypeScript checks in 424.5 seconds on average. Pi passed 1 of 2 tasks. It passed 4 of 4 Bash checks and 2 of 3 TypeScript checks in 106.0 seconds on average.
+
+Both runs used the same model. Pi finished four times faster than Codex and missed one hidden check on the TypeScript task. Holding the model fixed let me compare the two runners on these tasks. The hidden checks exposed a correctness difference that completion time alone would have missed.
+
+Shared planning also failed in December. Colleagues joined a work repository on their own machines with different CLIs: Codex, OpenCode, Antigravity, and Claude Code. As colleagues worked across separate branches, branch-local Markdown plans and architecture decision records drifted. Git branches isolate code changes. I documented why [we moved plans, specifications, and architecture decision records out of the repository](https://masushi.dev/blog/plans-specs-and-adrs-move-out-of-the-repo) and into the issue tracker to give colleagues a shared place to maintain those documents.
+
+## What stays in 2027
+
+These incidents changed what I check before I accept an agent's work. Five habits survived 2026 and stay in my workflow for 2027:
+
+- Check the runtime protocol before you trace labels, and require an observable side effect such as a workpad comment before you trust a ticket status change.
+- Keep shared skills in one read-only upstream folder with zero upstream edits, verify every provider configuration slot with canary files, and check standalone CLI runs for zero leakage.
+- Review agent-written rules on a second model, reject narrow patches that leave the underlying bug intact, and log unreviewed commits with their commit hashes in a Markdown tech debt tracker.
+- Enforce write permissions in tool registration and persisted batch state, and return a fixed denial string as a tool result when a user denies a change.
+- Pin the model when you benchmark coding agents against hidden deterministic checks, and store shared plans, specifications, and architecture decision records in the issue tracker.
+
+I will keep checking provider configuration, approval decisions, benchmark results, and commits that still need review.
